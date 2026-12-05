@@ -240,8 +240,8 @@ Usage: strata [options] RULES.dl... [--facts FACTS.dl]...
       --format FORMAT      write answers as text (the default) or tsv
   -d, --dump RELATION      write a relation's rows as facts (repeatable)
   -E, --dump-all           write every relation's rows as facts
-      --rows N             the rows limit (R60)
-      --steps N            the steps limit (R60)
+      --rows N             the most rows the rules may derive
+      --steps N            the most steps the check may take
   -v, --verbose            print check statistics to stderr; -vv in detail
   -h, --help               print this text and exit
   -V, --version            print the version and exit
