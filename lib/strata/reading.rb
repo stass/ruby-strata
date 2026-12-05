@@ -10,13 +10,19 @@ require_relative "value"
 module Strata
   # Reading rows (docs/design.md section 5.3), shared by a model and a
   # database. Each gives, in ordered(relation, pattern), the relation's
-  # rows as arrays of values in R11's order, built once and kept; the
-  # pattern is there only for a refusal to carry. A pattern maps
-  # column names to values; a row matches when each of those columns
-  # equals its value, and values of different base types are never equal
-  # (R10): a pattern value of the wrong base type matches no row of a
-  # model, only a misfit row a database states (R20). A read scans the
-  # relation's rows; nothing indexes them by a pattern's columns.
+  # rows as arrays of values in R11's order, built once and kept, the
+  # pattern there only for a refusal to carry; and, in indexes, the Memo
+  # Reading keeps its indexes in.
+  #
+  # A pattern maps column names to values; a row matches when each of
+  # those columns equals its value. Each value must be a Strata value of
+  # its column's base type; its interval or domain is not checked, so on
+  # a model a value outside them matches no row, and on a database it
+  # matches only a stated misfit row (R20). An empty pattern reads the ordered
+  # rows; any other reads the group of rows holding its values in an
+  # index of the ordered rows by the pattern's columns, built on the
+  # first read by those columns and kept. Grouping keeps the order, so
+  # every read gives its rows in R11's order.
   module Reading
     # The rows of a relation that match the pattern, as row Data, in R11's
     # order.
@@ -45,19 +51,40 @@ module Strata
 
     private
 
+    NONE = [].freeze
+    private_constant :NONE
+
     # The relation of a name and the value arrays of its rows that match
-    # the pattern. An unknown relation or column raises ProgramError and a
-    # pattern value that is no Strata value ValueError, before any row is
-    # read.
+    # the pattern: the ordered rows, or the group holding the pattern's
+    # values in the index by its columns. Before any row is read, an unknown relation or column
+    # raises ProgramError, a pattern value that is no Strata value
+    # ValueError, and one of another base type than its column's
+    # ProgramError.
     def matching(name, pattern)
       relation = program[name]
-      tests = pattern.map { |column, value| [column_index(relation, column), Value.check(value)] }
-      [relation, ordered(relation, pattern).select { |values| tests.all? { |index, value| values[index] == value } }]
+      wanted = pattern.to_h { |column, value| [column_index(relation, column), typed(relation, column, value)] }
+      rows = ordered(relation, pattern)
+      return [relation, rows] if wanted.empty?
+
+      positions = wanted.keys.sort
+      index = indexes.fetch([relation.name, positions]) { rows.group_by { _1.values_at(*positions) }.each_value(&:freeze).freeze }
+      [relation, index.fetch(wanted.values_at(*positions), NONE)]
     end
 
     def column_index(relation, column) =
       relation.column_names.index(column) ||
       raise(ProgramError, "#{relation.name} has no column #{column.inspect}")
+
+    # A pattern's value as a row keeps it (R56), when it is a Strata value
+    # of its column's base type.
+    def typed(relation, column, value)
+      kept = Value.copy(value)
+      base = relation.find_column(column).base
+      given = Value.base(kept)
+      raise ProgramError, "column #{column} of #{relation.name} is #{base}, not #{given}" unless given == base
+
+      kept
+    end
 
     def row(relation, values) = relation.row.new(**relation.column_names.zip(values).to_h)
 

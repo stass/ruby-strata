@@ -590,15 +590,23 @@ its interval, is accepted and becomes a finding (R20).
 
 **R58. Queries.** `model.query(text, **bindings)` takes a body (R24) as
 text, parses and checks it like a constraint body (variables may occur
-once, R27) and returns its answers. A keyword binds the variable of its
-name to the given Ruby value, which must be a Strata value (`ValueError`
-otherwise) of the variable's base type (`ProgramError` otherwise); a
-keyword that names no variable of the query raises `ProgramError`. The
-answers are the distinct combinations of values of the query's other
-variables outside aggregate braces, as `Data` whose members are those
-variables in order of first appearance, ordered by their values in that
-order (R11). A query whose expressions fail raises nothing: it has no
-answer for a failing binding.
+once, R27) and returns its answers. The text is a source of its own
+named `(query)` (R1, R51), holding the body and nothing after it. A
+keyword binds the variable of its name to the given Ruby value, which
+must be a Strata value (`ValueError` otherwise) of the variable's base
+type (`ProgramError` otherwise); a keyword that names no variable of the
+query raises `ProgramError`. A keyword counts as an occurrence outside
+every aggregate's braces, as a rule's head does, so a variable it names
+inside braces is shared (R42). The answers are the
+distinct combinations of values of the query's other variables outside
+aggregate braces, as `Data` whose members are those variables in order
+of first appearance, ordered by their values in that order (R11); a
+query without such variables has one answer, without members, when it
+holds and none otherwise. A member is refused as R14 refuses a column
+name: a query with an answer variable named so raises `ProgramError`. A
+query whose expressions fail raises nothing: it has no answer for a
+failing binding. A query's `ProgramError` is located at its first
+literal.
 
 ## 14. Limits
 
@@ -634,7 +642,11 @@ which run under operating-system limits (docs/design.md section 8).
   else counts a step.
 
 A check whose count crosses either limit raises `LimitError` and returns
-no report. When the rows limit is crossed, the error is located (R51)
+no report. A query (R58) counts its steps the same way, from zero for
+each query, against the limits of the check that made its model, and
+derives no rows; one whose count crosses the step limit raises
+`LimitError` and returns no answers, located at the query's first
+literal, its message naming the query. When the rows limit is crossed, the error is located (R51)
 at the rule that derived the row that crossed it; when the step limit
 is crossed, at the rule or constraint whose atom examined the candidate
 that crossed it. The message names that rule's relation or that
@@ -670,13 +682,13 @@ none.
 
 | Error | Raised by | Rules |
 |---|---|---|
-| `SourceError` | building a program or database: a source not UTF-8, holding NUL, or too long | R1 |
+| `SourceError` | building a program, database or query: a source not UTF-8, holding NUL, or too long | R1, R58 |
 | `ParseError` | building a program, database or query: text outside the grammar | R2 to R9, R19, R21, R25, R32, R41, R46 |
 | `ProgramError` | building a program, database or query: an ill-formed program | R12 to R15, R19, R21, R23 to R30, R38, R42, R45, R46, R47, R58 |
 | `ValueError` | building a row or binding a query keyword: not a Strata value | R56, R58 |
 | `RowError` | an edit that changes nothing or names a relation it may not; `fetch` finding no row or several | R55, R57 |
 | `Rejected` | `check!` on a database with findings | R54 |
-| `LimitError` | building (R8, R59) or checking (R60) past a limit | R8, R59, R60 |
+| `LimitError` | building (R8, R59), checking or querying (R60) past a limit | R8, R59, R60 |
 
 All descend from `Strata::Error`. Building stops at the first error, and
 R46 says which one that is when there are several.
@@ -806,3 +818,10 @@ so the owner can check each one.
 26. A misfit value binds no variable (R20): the node holding it is
     reported and its readers skipped anyway, and this keeps rules of the
     node itself from computing with, say, a symbol in arithmetic.
+27. A query keyword counts as an occurrence outside braces, as a rule's
+    head does, so it can reach inside an aggregate (R58); a query's answer
+    members are refused as R14 refuses columns, since an answer is `Data`
+    over them as a row is over its columns.
+28. A model keeps the limits of the check that made it, and a query counts
+    its own steps from zero against them, located in its own source named
+    `(query)` (R58, R60); a query takes no limits argument.

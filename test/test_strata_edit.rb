@@ -48,7 +48,7 @@ class StrataStaleDerivedDatabase < Strata::Database
 
     _, stale = Strata::Evaluator.new(program, stated.reject { _1.at.source >= sources.size }, limits:).call
     rows = tables.to_h { |name, table| [name, (program.derived?(name) ? stale.fetch(name) : table).rows] }
-    Result.new(report:, model: Strata::Model.new(program, rows.freeze), record: nil)
+    Result.new(report:, model: Strata::Model.new(program, rows.freeze, limits:), record: nil)
   end
 end
 

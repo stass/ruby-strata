@@ -6,12 +6,14 @@ require_relative "errors"
 require_relative "syntax"
 
 module Strata
-  # The runaway guards of one check (R60): a count of the rows rules
-  # derive and one of the candidate rows atoms examine (steps), each held
-  # to its limit in Limits. They detect a mistaken rule, such as a cross
+  # The runaway guards of one check or query (R60): a count of the rows
+  # rules derive and one of the candidate rows atoms examine (steps), each
+  # held to its limit in Limits. They detect a mistaken rule, such as a cross
   # product or a recursion that keeps growing, and are not accounting:
   # crossing either limit raises LimitError at the rule or constraint
-  # being run, which ends the check.
+  # being run, which ends the check. A query on a model counts its steps
+  # in a Budget of its own, under the limits of the check that made the
+  # model, and crossing it raises LimitError at the query (R60).
   class Budget
     def initialize(limits)
       @limits = limits
@@ -54,6 +56,7 @@ module Strata
       name, at = case statement
                  in Syntax::Rule[head:] then ["a rule of #{head.relation}", head.at]
                  in Syntax::Forbid[label:, at:] then ["constraint #{label}", at]
+                 in Syntax::Query[at:] then ["the query", at]
                  end
       raise LimitError.new("#{name} runs past the check's limit of #{limit}", at:)
     end

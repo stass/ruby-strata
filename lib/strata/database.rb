@@ -10,6 +10,7 @@ require_relative "findings"
 require_relative "evaluator"
 require_relative "memo"
 require_relative "reading"
+require_relative "query"
 
 module Strata
   # A program and the rows it states (docs/design.md section 5.1):
@@ -56,6 +57,7 @@ module Strata
       @earlier = earlier
       @results = Memo.new
       @sorted = Memo.new
+      @indexes = Memo.new
       @statements = Memo.new
       freeze
     end
@@ -184,11 +186,15 @@ module Strata
 
     def evaluate(limits)
       report, _, record = Evaluator.new(program, stated, limits:, earlier: @earlier[limits]).call
-      Result.new(report:, model: (Model.new(program, record.rows) if report.findings.empty?), record:)
+      Result.new(report:, model: (Model.new(program, record.rows, limits:) if report.findings.empty?), record:)
     end
+
+    attr_reader :indexes
   end
 
-  # Every relation's rows of a database without findings, in R11's order.
+  # Every relation's rows of a database without findings, in R11's order,
+  # and the limits of the check that made it, which its queries count
+  # against (R60).
   class Model
     include Reading
 
@@ -197,14 +203,24 @@ module Strata
     # rows maps each relation's name to its rows in any order; a
     # relation's rows are put in order the first time they are read, and
     # kept.
-    def initialize(program, rows)
+    def initialize(program, rows, limits:)
       @program = program
       @rows = rows
+      @limits = limits
       @sorted = Memo.new
+      @indexes = Memo.new
+      @answers = Memo.new
       freeze
     end
 
+    # The answers of a query (R58): an Enumerator of Data, one for each
+    # distinct combination of the values of the query's variables that
+    # no keyword binds.
+    def query(text, **bindings) = Query.answers(program, @rows, text, bindings, limits: @limits, classes: @answers)
+
     private
+
+    attr_reader :indexes
 
     def ordered(relation, _pattern) = @sorted.fetch(relation.name) { Order.sort_rows(@rows.fetch(relation.name)).freeze }
   end

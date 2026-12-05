@@ -287,9 +287,10 @@ row in { device: :iob }       # pattern matching, as for any Data
 Register.relation.columns     # the declaration, from the class
 ```
 
-A row class is `Data.define` over the column names. This is the one
-place the engine generates methods, and they are ordinary members
-(`respond_to?` holds, `members` lists them). Two rules keep a row a
+A row class is `Data.define` over the column names. This and a query's
+answer class (section 5.4) are the only places the engine generates
+methods, and they are ordinary members (`respond_to?` holds, `members`
+lists them). Two rules keep a row a
 well-behaved Ruby object:
 
 * A column named after a public method that Ruby itself gives every
@@ -336,13 +337,26 @@ knows those rows.
 
 The keywords are a pattern: a row matches when each named column equals
 its value. A relation or column the program does not declare raises
-`ProgramError`, and a value that is not a Strata value (R56) raises
+`ProgramError`, a value that is not a Strata value (R56) raises
 `ValueError`, so a `nil` from a caller's own lookup cannot quietly match
-nothing. A value of another base type than its column's is no error: it
-equals no value of a model's rows, and in a database it finds a misfit
-row (R20), which a test may want to edit. `fetch` and `find` both want at
-most one row: `find` returns `nil` for none, and both raise `RowError`
-for several, whose message gives their number and the pattern.
+nothing, and a value of another base type than its column's raises
+`ProgramError`, on a model and a database alike, as a query keyword of
+the wrong type does (R58). Only the base type is checked: on a model a
+value outside its column's interval or domain matches no row, while a
+database's stated rows may include a misfit row (R20) of the same base
+type, which such a value finds.
+`fetch` and `find` both want at most one row: `find` returns `nil` for
+none, and both raise `RowError` for several, whose message gives their
+number and the pattern.
+
+A read with a pattern does not scan the relation. The first read of a
+relation by a set of columns groups its ordered rows by their values in
+those columns, and that index is kept with the model or database and
+serves every later read by the same columns, in any keyword order; a
+read without a pattern takes the ordered rows themselves. So a loader
+fetching each of n rows by its key spends time in n, not n^2 (on the
+development machine, Ruby 4.0.7, fetching each of 2,500 rows of seven
+columns takes 0.04 s, against 0.85 s with a scan per fetch).
 
 ### 5.4 Queries
 
@@ -354,11 +368,22 @@ model.query("register(id:, width: w), w > min, not register_io(register: id)", m
 ```
 
 It returns an `Enumerator` of `Data` whose members are the query's
-variables in order of first appearance. A keyword argument binds the
-variable of that name to a Ruby value, so a value never enters a query as
-text and cannot change what the query means. A query is parsed, typed and
-checked like a rule. Queries exist only in the interface; files hold
-none.
+variables outside aggregate braces that no keyword binds, in order of
+first appearance, one answer for each distinct combination of their
+values, in R11's order. A keyword argument binds the variable of that
+name to a Ruby value, so a value never enters a query as text and cannot
+change what the query means. A query is parsed, typed and checked like a
+constraint body, and planned and run as one: once, over the model's rows
+of the relations it reads, with no findings, a failing binding giving no
+answer. Two queries with the same members answer in the same `Data`
+class, so their answers compare equal. Queries exist only in the
+interface; files hold none.
+
+A model keeps the limits of the check that made it, and each query
+counts its steps from zero against them; crossing the step limit raises
+`LimitError` located in the query's own source, `(query)` (R60). The
+query takes no limits of its own: a loader that checks under small
+limits queries under them too.
 
 ### 5.5 Findings
 
@@ -492,11 +517,11 @@ failure; `find` returns `nil` for "absent", and says so in its name.
 |---|---|---|
 | `SourceError` | a file cannot be read, is larger than the source limit, or is not UTF-8 | the path |
 | `ParseError` | a source or a query is not in the grammar | location |
-| `ProgramError` | a program, query or read is ill-formed: an unknown relation or column, a relation declared twice, a type clash, an unsafe or once-used variable, recursion through `not` or an aggregate, a facts source stating a relation the rules define | location |
+| `ProgramError` | a program, query or read is ill-formed: an unknown relation or column, a relation declared twice, a type clash (a query keyword or a pattern value of another base type than its variable or column included), an unsafe or once-used variable, recursion through `not` or an aggregate, a facts source stating a relation the rules define | location |
 | `ValueError` | a Ruby value is not a Datalog value, a row lacks a column or names one its relation lacks, or an edit is given anything but a row of its program; a limit is not a positive `Integer` | the value, or the column's name |
 | `RowError` | `fetch` finds none or several rows, or `find` several; a database is read for a relation a rule derives; an edit changes nothing or names a relation facts may not state | the relation and pattern |
 | `Rejected` | `check!` on a database with findings | the findings |
-| `LimitError` | a run crosses a limit (section 7.4) | the limit and where |
+| `LimitError` | a check or a query crosses a limit (section 7.4) | the limit and where |
 
 The first error in a program stops its construction: it is a mistake in
 how the program is written. Findings are never errors until `check!`:
@@ -588,14 +613,17 @@ sources -> lexer -> parser -> tree (frozen Data)
         -> resolve (names, columns, the column: shorthand, blocks)
         -> type and safety checks
         -> dependency graph (nodes, stratification)
-        -> plans (one per rule, constraint and query)        = Program
+        -> plans (one per rule and constraint)               = Program
 stated rows + Program                                        = Database
         -> evaluate node by node, check each relation's declaration
         -> constraints                                       = Report / Model
+query text + keywords + Model
+        -> parser -> checks -> plan -> run                   = answers
 ```
 
 Everything down to `Program` depends only on the rules sources and runs
-once. The lexer and parser are hand-written (recursive descent over
+once. A query goes through the same parser, checks and planner each
+time it is asked, then runs once over the model's rows. The lexer and parser are hand-written (recursive descent over
 `StringScanner`); every token keeps its file, line and column.
 
 ### 7.2 Representation
@@ -668,7 +696,8 @@ Strata does not defend against hostile programs or hostile data
   3,380 rows in 68,329 steps). A rule that makes a new value every round
   crosses the rows limit; a join that keeps nothing crosses the step
   limit. Either raises `LimitError` at the rule or constraint that was
-  running, naming it. The guards are not accounting: stated rows,
+  running, naming it; a query counts its own steps under its model's
+  limits and raises at the query (section 5.4). The guards are not accounting: stated rows,
   findings, indexes, aggregate memos and string sizes cost nothing, and
   whether a guard trips, and which rule it names, may depend on the
   order of statements and literals (deterministically, run to run). The

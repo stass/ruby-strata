@@ -61,6 +61,8 @@ module Strata
     end
     Rule = node(:head, :body) { def to_s = "#{head} if #{body.join(', ')}." }
     Forbid = node(:label, :body) { def to_s = "forbid #{label} if #{body.join(', ')}." }
+    # A query (R58): a body alone, located at its first literal.
+    Query = node(:body) { def to_s = body.join(", ") }
 
     # Literals (R25, R31, R32, R41). The `column:` shorthand is parsed as
     # `column: column`. An aggregate's of is the x of sum(x), min(x) and
@@ -129,6 +131,12 @@ module Strata
       in Negation[atom:] then variables(atom)
       end
     end
+
+    # The variables of a body outside aggregate braces, in order of first
+    # appearance, each once (R48, R58): an aggregate gives its result
+    # variable, its shared variables appearing where they occur outside.
+    def outer_variables(body) =
+      body.flat_map { _1.is_a?(Aggregate) ? [_1.result.name] : variables(_1) }.uniq
 
     # The relations a body reads, in text order, each as often as it
     # occurs: its atoms, negated atoms and the atoms inside its

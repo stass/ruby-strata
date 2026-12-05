@@ -527,6 +527,48 @@ module StrataSpec
       query: { text: "reg(width: w) if", bindings: {} },
       expect: { error: :ParseError, stage: :query }
     ),
+    Case.new(
+      rule: :R58, title: "a query's members come in order of first appearance, its answers ordered by them",
+      rules: REG,
+      query: { text: "reg(width: w, id: i)", bindings: {} },
+      expect: { answers: [{ w: 4, i: :b }, { w: 16, i: :a }, { w: 16, i: :d }, { w: 32, i: :c }] }
+    ),
+    Case.new(
+      rule: :R58, title: "a query without answer variables answers once when it holds",
+      rules: REG,
+      query: { text: "reg(id: x, width: 16), not io(reg: x)", bindings: { x: :a } },
+      expect: { answers: [{}] }
+    ),
+    Case.new(
+      rule: :R58, title: "a query without answer variables has no answer when it fails to hold",
+      rules: REG,
+      query: { text: "reg(id: :c), not io(reg: :c)", bindings: {} },
+      expect: { answers: [] }
+    ),
+    Case.new(
+      rule: :R58, title: "an aggregate's result is an answer and its braces' variables are not",
+      rules: REG,
+      query: { text: "n = count { reg(id:) }", bindings: {} },
+      expect: { answers: [{ n: 4 }] }
+    ),
+    Case.new(
+      rule: :R58, title: "a keyword naming a variable inside braces binds it as a shared variable",
+      rules: REG,
+      query: { text: "n = count { reg(id:, width: w) }", bindings: { w: 16 } },
+      expect: { answers: [{ n: 2 }] }
+    ),
+    Case.new(
+      rule: :R58, title: "an answer variable named as R14 refuses a column is a program error",
+      rules: REG,
+      query: { text: "reg(id: hash)", bindings: {} },
+      expect: { error: :ProgramError, stage: :query, at: [1, 1] }
+    ),
+    Case.new(
+      rule: :R46, title: "a query checks its keyword values before it is parsed",
+      rules: REG,
+      query: { text: "reg(", bindings: { min: 1.5 } },
+      expect: { error: :ValueError, stage: :query }
+    ),
 
     Case.new(
       rule: :R59, title: "a body of 256 literals is accepted",
@@ -613,6 +655,14 @@ module StrataSpec
              "p(x:, y:) if a(x:), a(x: y).\n",
       limits: { steps: 1000 },
       expect: { error: :LimitError, stage: :check, at: [43, 1] }
+    ),
+
+    Case.new(
+      rule: :R60, title: "a query past the step limit of its model's check is a limit error at the query",
+      rules: REG,
+      query: { text: "reg(id:, width: w), w > 8", bindings: {} },
+      limits: { steps: 3 },
+      expect: { error: :LimitError, stage: :query, at: [1, 1] }
     ),
 
     Case.new(

@@ -331,7 +331,7 @@ module Strata
     def violations(check)
       forbid = check.checked.statement
       plan, chain, = check.compiled.deconstruct
-      names = forbid.body.flat_map { _1.is_a?(Syntax::Aggregate) ? [_1.result.name] : Syntax.variables(_1) }.uniq
+      names = Syntax.outer_variables(forbid.body)
       slots = names.map { plan.slot(_1) }
       row_slots = plan.row_slots
       found = {}

@@ -4,6 +4,7 @@
 
 require_relative "errors"
 require_relative "syntax"
+require_relative "value"
 
 module Strata
   # A rule, constraint or query body that passed the checks of R24 to
@@ -25,6 +26,12 @@ module Strata
     def self.constraint(forbid, relations) =
       new(relations:, statement: forbid, head: nil, refuse_single_use: false).call
 
+    # A query (R58): checked like a constraint body, its keywords binding
+    # variables outside braces; keywords maps each name to its value's
+    # base type.
+    def self.query(query, relations, keywords:) =
+      new(relations:, statement: query, head: nil, refuse_single_use: false, keywords:).call
+
     def initialize(relations:, statement:, head:, refuse_single_use:, keywords: {})
       @relations = relations
       @statement = statement
@@ -38,6 +45,7 @@ module Strata
 
     def call
       atoms.each { |atom, _| resolve(atom) }
+      keywords_named
       complete_head if @head
       shared_results_are_outer
       once_used if @refuse_single_use
@@ -83,12 +91,27 @@ module Strata
       error("the head of #{@head.relation} lacks column #{missing.first}") unless missing.empty?
     end
 
-    # Scopes (R27, R42): the names that occur outside every aggregate's
-    # braces; any other name is local to the aggregate it occurs in.
+    # R58: a keyword names a variable of the query, outside braces or in.
+    # The names are the body's own: outer_names counts the keywords too.
+    def keywords_named
+      names = [*Syntax.outer_variables(@body), *@aggregates.flat_map { inner_names(_1) }].to_h { [_1, true] }
+      unknowns = @keywords.keys.reject { names.key?(_1) }
+      return if unknowns.empty?
+
+      unknown = unknowns.first
+      shown = unknown.is_a?(Symbol) ? "keyword #{unknown}" : "a keyword named by a #{unknown.class}"
+      error("#{shown} names no variable of the query")
+    end
+
+    # Scopes (R27, R42, R58): the names that occur outside every
+    # aggregate's braces, a query's keywords counting as occurrences
+    # outside as a rule's head does; any other name is local to the
+    # aggregate it occurs in.
 
     def outer_names
       literals = @body.reject { _1.is_a?(Syntax::Aggregate) }
-      [*(@head && variables(@head)), *literals.flat_map { variables(_1) }, *@aggregates.map { _1.result.name }].uniq
+      [*(@head && variables(@head)), *@keywords.keys, *literals.flat_map { variables(_1) },
+       *@aggregates.map { _1.result.name }].uniq
     end
 
     def key(name, scope) = scope.nil? || @outer.key?(name) ? name : [scope, name].freeze
@@ -187,7 +210,11 @@ module Strata
         types[key] = base
       end
       atoms.each { |atom, scope| type_atom(atom, scope, assign) }
-      @keywords.each { |name, base| assign.call(name, base) }
+      @keywords.each do |name, base|
+        known = types[name]
+        error("keyword #{name} is #{base}, variable #{name} is #{known}") if known && known != base
+        types[name] = base
+      end
       order.each { assign.call(_1, binder_type(binders.fetch(_1), types)) }
       check_literals(binders, types)
       check_head(types) if @head
@@ -201,7 +228,7 @@ module Strata
         case arg.value
         in Syntax::Var[name:] then assign.call(key(name, scope), base)
         in Syntax::Const[value:]
-          error("#{arg} is not #{base} in #{atom.relation}") unless base_of(value) == base
+          error("#{arg} is not #{base} in #{atom.relation}") unless Value.base(value) == base
         end
       end
     end
@@ -257,17 +284,9 @@ module Strata
       end
     end
 
-    def base_of(value)
-      case value
-      in Integer then :integer
-      in Symbol then :symbol
-      in String then :string
-      end
-    end
-
     def infer(expression, scope, types)
       case expression
-      in Syntax::Const[value:] then base_of(value)
+      in Syntax::Const[value:] then Value.base(value)
       in Syntax::Var[name:] then types.fetch(key(name, scope))
       in Syntax::Paren[expression: inner] then infer(inner, scope, types)
       in Syntax::Neg[operand:] then integers(expression, [operand], scope, types)

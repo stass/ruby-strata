@@ -191,17 +191,22 @@ module Strata
     # The chain ending in the leaf of its run. views maps the index of a
     # positive atom outside braces to :old or :delta (default :all); the
     # atom reading the delta, as a semi-naive variant's does, runs first.
-    def chain(views: {})
+    # given lists the variables bound before the chain runs, a query's
+    # keywords (R58), whose values each run gives.
+    def chain(views: {}, given: [])
       leaf_slot = @leaf_slot
       leaf = ->(b, failed) { b[leaf_slot].(b, failed) }
-      steps = schedule(@atoms.each_with_index.to_a, @others, scope: nil, bound: {}, first: views.key(:delta))
+      steps = schedule(@atoms.each_with_index.to_a, @others, scope: nil, bound: given.to_h { [_1, true] },
+                                                             first: views.key(:delta))
       steps.reverse.reduce(leaf) { |rest, step| compile_step(step, rest, views) }
     end
 
     # Runs a chain over fresh slots, reading the check's context and
-    # ending in leaf.
-    def run(chain, context:, leaf:)
+    # ending in leaf; given maps each variable the chain was compiled to
+    # find bound to its value.
+    def run(chain, context:, leaf:, given: {})
       b = Array.new(@width)
+      given.each { |name, value| b[slot(name)] = value }
       b[@context_slot] = context
       b[@leaf_slot] = leaf
       chain.(b, nil)

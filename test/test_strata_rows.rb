@@ -48,9 +48,37 @@ class StrataRowsTest < Minitest::Test
     assert_empty model.rows(:register, device: :tape).to_a
   end
 
-  def test_a_pattern_value_of_another_base_type_matches_no_row
-    assert_empty model.rows(:register, width: "16").to_a
-    assert_empty model.rows(:register, device: "iob").to_a
+  def test_a_pattern_value_of_another_base_type_raises_program_error
+    [model, database].each do |source|
+      %i[rows fetch find].each do |read|
+        error = assert_raises(Strata::ProgramError) { source.public_send(read, :register, width: "16") }
+        assert_equal "column width of register is integer, not string", error.message
+      end
+      error = assert_raises(Strata::ProgramError) { source.find(:register, device: "iob") }
+      assert_equal "column device of register is symbol, not string", error.message
+    end
+  end
+
+  def test_a_pattern_value_outside_its_columns_interval_or_domain_matches_no_row
+    assert_empty model.rows(:register, width: 1000).to_a
+    assert_empty model.rows(:register, device: :tape).to_a
+  end
+
+  def test_a_pattern_reads_the_same_rows_whatever_the_order_of_its_columns
+    assert_equal %i[reg_mouse_y reg_tv_mode], model.rows(:register, width: 16, device: :iob).map(&:id)
+    assert_equal %i[reg_mouse_y reg_tv_mode], model.rows(:register, device: :iob, width: 16).map(&:id)
+    assert_equal %i[reg_status], model.rows(:register, width: 8).map(&:id)
+  end
+
+  # A pattern's string is copied as a row's is (R56), so a String
+  # subclass's own hash and eql? decide nothing.
+  def test_a_pattern_string_is_matched_by_its_characters
+    lying = Class.new(String) do
+      def hash = 0
+      def eql?(_) = false
+      def ==(_) = false
+    end
+    assert_equal :reg_tv_mode, model.fetch(:register, note: lying.new("tv")).id
   end
 
   def test_fetch_returns_the_one_matching_row
@@ -122,12 +150,6 @@ class StrataRowsTest < Minitest::Test
     db = Strata.program(text: RULES).database(text: [FACTS, FACTS])
     assert_equal 3, db.rows(:register).count
     assert_equal :reg_tv_mode, db.fetch(:register, note: "tv").id
-  end
-
-  def test_a_database_finds_a_misfit_row_by_its_misfit_value
-    db = Strata.program(text: RULES).database(text: "register(id: :bad, device: :iob, address: 0, width: \"w\", note: \"\").\n")
-    refute_empty db.check.findings
-    assert_equal :bad, db.fetch(:register, width: "w").id
   end
 
   def test_a_database_refuses_a_relation_a_rule_derives

@@ -18,7 +18,8 @@ module Strata
   #
   # The role decides what a source may hold (R2): :rules every statement,
   # :facts only facts and blocks, in which `relation` and `forbid` are
-  # ordinary names.
+  # ordinary names; :query one body and nothing after it (R58), which
+  # parses to one Syntax::Query.
   #
   # No input can exhaust the Ruby stack: the parser recurses only into
   # nested expressions, and an operand nested past the depth limit is
@@ -61,7 +62,9 @@ module Strata
 
     def parse
       statements = []
-      statements << statement until peek.kind == :end
+      if @role == :query then statements << query
+      else statements << statement until peek.kind == :end
+      end
       Parsed.new(statements: statements.freeze, limit_error: @limit_error || @lexer.limit_error)
     end
 
@@ -158,6 +161,13 @@ module Strata
       return [name] unless accept("(")
 
       comma_list { name }.tap { expect(")") }
+    end
+
+    def query
+      at = peek.at
+      body = body_literals
+      fail_at(peek, "',' or the end of the query") unless peek.kind == :end
+      Syntax::Query.new(body:, at:)
     end
 
     def forbid

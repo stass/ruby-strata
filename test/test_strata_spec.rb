@@ -181,14 +181,15 @@ module StrataSpecRun
     error_problem(e, expected, kase.expect[:at])
   end
 
-  PART_FOUR = "queries and Strata.dump come with part 4, the Ruby interface (docs/design.md sections 5.4 and 5.7)"
+  PART_FOUR = "Strata.dump comes with part 4, the Ruby interface (docs/design.md section 5.7)"
 
-  # Whether a case needs an interface part 4 builds: a query or a dump.
-  def later?(kase) = kase.query || kase.expect.key?(:dump)
+  # Whether a case needs an interface part 4 builds: a dump.
+  def later?(kase) = kase.expect.key?(:dump)
 
   # Runs a case past the program stage: builds the database, applies its
-  # edits, checks it and compares the outcome. A row of an edit is built
-  # at the edit stage, so a value R56 refuses raises there.
+  # edits, checks it, runs its query on the model and compares the
+  # outcome. A row of an edit is built at the edit stage, so a value R56
+  # refuses raises there.
   def problem(kase)
     expect = kase.expect
     expected = expect[:error] && Strata.const_get(expect[:error])
@@ -204,8 +205,14 @@ module StrataSpecRun
     return rows_problem(database.check!(limits:), expect[:rows]) if expect.key?(:rows)
     return findings_problem(database.check(limits:), expect) if expect.key?(:findings)
 
-    database.check!(limits:)
-    "checked without error, expected #{expected} at #{expect[:stage]}"
+    model = database.check!(limits:)
+    return "checked without error, expected #{expected} at #{expect[:stage]}" unless kase.query
+
+    stage = :query
+    answers = model.query(kase.query[:text], **kase.query[:bindings]).map(&:to_h)
+    return answers_problem(answers, expect[:answers]) if expect.key?(:answers)
+
+    "answered without error, expected #{expected} at #{expect[:stage]}"
   rescue Strata::Rejected => e
     return error_problem(e, expected, expect[:at]) if expected == Strata::Rejected
 
@@ -222,6 +229,9 @@ module StrataSpecRun
       "#{name} holds #{actual}, expected #{rows}" unless actual == rows
     end.first
   end
+
+  def answers_problem(actual, expected) =
+    ("answered #{actual}, expected #{expected}" unless pairs(actual) == pairs(expected))
 
   def findings_problem(report, expect)
     actual = report.findings.zip(expect[:findings]).map { |finding, wanted| finding_hash(finding, at: wanted&.key?(:at)) }
@@ -348,8 +358,9 @@ class TestStrataSpec < Minitest::Test
     assert_empty problems, problems.join("\n")
   end
 
-  # Every case past the program stage that needs no query or dump meets
-  # its expectation: rows, findings, or an error at its stage.
+  # Every case past the program stage that needs no dump meets its
+  # expectation: rows, findings, a query's answers, or an error at its
+  # stage.
   def test_cases_beyond_the_program_stage_meet_their_expectations
     problems = CASES.reject { _1.expect[:stage] == :program || StrataSpecRun.later?(_1) }.filter_map do |kase|
       StrataSpecRun.problem(kase)&.then { "#{kase.rule} #{kase.title}: #{_1}" }
@@ -363,9 +374,11 @@ class TestStrataSpec < Minitest::Test
     refute_nil StrataSpecRun.problem(kase)
     wrong_finding = kase.with(expect: { findings: [{ missing: :a, key: {} }] })
     refute_nil StrataSpecRun.problem(wrong_finding)
+    wrong_answers = kase.with(query: { text: "a(x:)", bindings: {} }, expect: { answers: [{ x: 2 }] })
+    refute_nil StrataSpecRun.problem(wrong_answers)
   end
 
-  def test_cases_needing_queries_or_dump_wait_for_part_four
+  def test_cases_needing_dump_wait_for_part_four
     later = CASES.count { _1.expect[:stage] != :program && StrataSpecRun.later?(_1) }
     skip "#{later} cases: #{StrataSpecRun::PART_FOUR}"
   end

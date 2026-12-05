@@ -24,6 +24,15 @@ module Strata
     # printed.
     def check(value) = judged(value, given: value)
 
+    # The base type of a Strata value (R10): :integer, :symbol or :string.
+    def base(value)
+      case value
+      in Integer then :integer
+      in Symbol then :symbol
+      in String then :string
+      end
+    end
+
     # The Strata value a row keeps of a value given from Ruby (R56): an
     # Integer or a Symbol itself, a String as a frozen plain copy, so a
     # caller changing its string later changes no row. The copy is what is
