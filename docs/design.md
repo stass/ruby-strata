@@ -643,6 +643,15 @@ once. A query goes through the same parser, checks and planner each
 time it is asked, then runs once over the model's rows. The lexer and parser are hand-written (recursive descent over
 `StringScanner`); every token keeps its file, line and column.
 
+A facts source, most of what a database reads, goes to the fact reader
+(`lib/strata/fact_reader.rb`) first. It reads the plain form of facts
+and blocks, which is all a valid facts source holds, straight to the
+records the stated rows are checked from, with no tokens or tree
+between, and gives up on anything else; the sources then go through the
+lexer and parser, which raise the error the language asks for. Every
+error so comes from the parser, and a property test checks that the
+reader reads exactly what the parser reads.
+
 ### 7.2 Representation
 
 * A value is a Ruby `Integer`, `Symbol` or frozen `String`. Their own

@@ -46,7 +46,7 @@ module Strata
     # them.
     def self.build(statements, sources:)
       relations = Declarations.resolve(statements.grep(Syntax::Declaration)).freeze
-      facts = Facts.new(relations).call(statements)
+      facts = Facts.new(relations).call(Facts.of(statements))
       rules = statements.grep(Syntax::Rule).map { Checker.rule(_1, relations) }
       constraints = statements.grep(Syntax::Forbid).map { Checker.constraint(_1, relations) }
       labels(constraints.map(&:statement), relations)
@@ -74,52 +74,65 @@ module Strata
     private_class_method :labels
   end
 
-  # The rows the facts and blocks of a list of statements state, checked
-  # against the declarations (R19, R21).
+  # The rows that facts and blocks state, checked against the
+  # declarations (R19, R21).
   class Facts
+    # A fact or a block as Facts checks it: the relation, the column and
+    # value of each argument in written order, and where its atom starts.
+    # inner holds a block's inner facts, each without the head's first
+    # column; a fact has none, as a block with no inner facts.
+    Stating = Data.define(:relation, :pairs, :at, :inner)
+
+    # The Statings of the facts and blocks among statements, in order.
+    def self.of(statements)
+      statements.filter_map do |statement|
+        case statement
+        in Syntax::Fact[atom:] then stating(atom, [])
+        in Syntax::Block[head:, facts:] then stating(head, facts.map { stating(_1, []) })
+        else nil
+        end
+      end
+    end
+
+    def self.stating(atom, inner) =
+      Stating.new(relation: atom.relation, pairs: atom.args.map { [_1.column, _1.value.value] }, at: atom.at, inner:)
+    private_class_method :stating
+
     def initialize(relations)
       @relations = relations
     end
 
-    def call(statements)
-      statements.flat_map do |statement|
-        case statement
-        in Syntax::Fact[atom:] then [row(atom, given: atom.args)]
-        in Syntax::Block[head:, facts:] then block(head, facts)
-        else []
-        end
+    # The rows of the Statings: each one's own, then its inner facts'.
+    def call(statings)
+      statings.flat_map do |stating|
+        head_row = row(stating, stating.pairs)
+        [head_row, *stating.inner.map { inner_row(_1, head_row.values.first) }]
       end.freeze
     end
 
     private
 
-    def block(head, inner)
-      head_row = row(head, given: head.args)
-      first_value = head_row.values.first
-      [head_row, *inner.map { inner_row(_1, first_value) }]
-    end
-
     # An inner fact takes the head's first-column value as its first column.
-    def inner_row(atom, first_value)
-      first = relation(atom).columns.first.name
-      error(atom, "an inner fact of #{atom.relation} takes #{first} from its block") if atom.args.any? { _1.column == first }
-      row(atom, given: [Syntax::Arg.new(column: first, value: Syntax::Const.new(value: first_value, base: nil)), *atom.args])
+    def inner_row(stating, first_value)
+      first = relation(stating).columns.first.name
+      error(stating, "an inner fact of #{stating.relation} takes #{first} from its block") if stating.pairs.any? { _1.first == first }
+      row(stating, [[first, first_value], *stating.pairs])
     end
 
-    def row(atom, given:)
-      relation = relation(atom)
-      values = given.to_h { [_1.column, _1.value.value] }
-      unknown = given.find { !relation.find_column(_1.column) }&.column
-      error(atom, "relation #{atom.relation} has no column #{unknown}") if unknown
-      error(atom, "a fact of #{atom.relation} gives a column twice") if values.size < given.size
+    def row(stating, pairs)
+      relation = relation(stating)
+      values = pairs.to_h
+      unknown = pairs.find { !relation.find_column(_1.first) }&.first
+      error(stating, "relation #{stating.relation} has no column #{unknown}") if unknown
+      error(stating, "a fact of #{stating.relation} gives a column twice") if values.size < pairs.size
       missing = relation.column_names.find { !values.key?(_1) }
-      error(atom, "a fact of #{atom.relation} lacks column #{missing}") if missing
-      Stated.new(relation: atom.relation, values: relation.column_names.map { values.fetch(_1) }.freeze, at: atom.at)
+      error(stating, "a fact of #{stating.relation} lacks column #{missing}") if missing
+      Stated.new(relation: stating.relation, values: relation.column_names.map { values.fetch(_1) }.freeze, at: stating.at)
     end
 
-    def relation(atom) = @relations.fetch(atom.relation) { error(atom, "relation #{atom.relation} is not declared") }
+    def relation(stating) = @relations.fetch(stating.relation) { error(stating, "relation #{stating.relation} is not declared") }
 
-    def error(atom, text) = raise ProgramError.new(text, at: atom.at)
+    def error(stating, text) = raise ProgramError.new(text, at: stating.at)
   end
 
   # The dependency graph of R44 and the stratification check of R45. A

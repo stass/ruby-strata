@@ -16,6 +16,7 @@ require_relative "strata/declarations"
 require_relative "strata/checker"
 require_relative "strata/statements"
 require_relative "strata/program"
+require_relative "strata/fact_reader"
 require_relative "strata/findings"
 require_relative "strata/database"
 

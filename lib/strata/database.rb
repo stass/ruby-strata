@@ -5,6 +5,7 @@
 require_relative "errors"
 require_relative "source"
 require_relative "parser"
+require_relative "fact_reader"
 require_relative "program"
 require_relative "findings"
 require_relative "evaluator"
@@ -39,7 +40,8 @@ module Strata
     def self.build(program, files: [], text: [])
       sources = Source.numbered([*files.map { Source.from_file(_1) }, *Array(text).map { Source.from_text(_1) }],
                                 first: program.sources.size)
-      rows = Facts.new(program.relations).call(Parser.parse(sources, role: :facts))
+      statings = FactReader.read(sources) || Facts.of(Parser.parse(sources, role: :facts))
+      rows = Facts.new(program.relations).call(statings)
       fixed = program.fixed_relations
       refused = rows.find { fixed.key?(_1.relation) }
       if refused

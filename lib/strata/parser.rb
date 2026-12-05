@@ -184,7 +184,8 @@ module Strata
 
     # A fact, a block or a rule: an atom whose arguments are expressions,
     # told apart by the token after it (R9). A fact's and a block's
-    # arguments must then be constants (R19).
+    # arguments must then be constants (R19). FactReader reads facts
+    # sources by this grammar too, and must read what this does.
     def atom_statement
       head = head_atom
       token = peek
@@ -201,7 +202,7 @@ module Strata
       expect("(")
       args = peek.punct?(")") ? [] : comma_list { head_arg }
       expect(")")
-      Syntax::Atom.new(relation:, args:, at:)
+      Syntax::Atom.new(relation:, args: args.freeze, at:)
     end
 
     def head_arg
@@ -213,7 +214,11 @@ module Strata
     # `column:` alone, short for `column: column` (R25).
     def shorthand? = peek.punct?(",") || peek.punct?(")")
 
-    def fact_atom(atom) = atom.with(args: atom.args.map { _1.with(value: fact_value(_1.value)) }.freeze)
+    def fact_atom(atom)
+      return atom if atom.args.all? { _1.value.is_a?(Syntax::Const) }
+
+      atom.with(args: atom.args.map { _1.with(value: fact_value(_1.value)) }.freeze)
+    end
 
     # A fact's value: a constant, or a `-` touching an integer literal (R6).
     def fact_value(value)
@@ -348,13 +353,27 @@ module Strata
     # nest counts the enclosing unary minuses, parentheses and calls.
 
     def expression
+      return lone_constant if CONSTANTS.include?(peek.kind) && !operator?(peek(1))
+
       tree, depth = additive(1)
       limit(tree.at, "expression is deeper than #{MAX_DEPTH}") if depth > MAX_DEPTH
       tree
     end
 
-    def additive(nest) = left_associative(nest, method(:multiplicative)) { _1.punct?("+", "-") }
-    def multiplicative(nest) = left_associative(nest, method(:unary)) { _1.punct?("*", "/") || _1.name?(:mod) }
+    # A constant with no operator after it, the whole expression: what
+    # additive would give, without descending through every level.
+    def lone_constant
+      token = take
+      Syntax::Const.new(value: token.value, base: token.base, at: token.at)
+    end
+
+    def additive(nest) = left_associative(nest, method(:multiplicative)) { additive?(_1) }
+    def multiplicative(nest) = left_associative(nest, method(:unary)) { multiplicative?(_1) }
+
+    # The binary operators of R33.
+    def additive?(token) = token.punct?("+", "-")
+    def multiplicative?(token) = token.punct?("*", "/") || token.name?(:mod)
+    def operator?(token) = additive?(token) || multiplicative?(token)
 
     # Operands joined by the operators the block accepts, grouped to the left.
     def left_associative(nest, operand)
@@ -415,7 +434,7 @@ module Strata
         token = peek
         if !complete then complete = skim_operand_start(token, open)
         elsif open.empty? then break
-        elsif token.punct?("+", "-", "*", "/") || token.name?(:mod) then take.then { complete = false }
+        elsif operator?(token) then take.then { complete = false }
         elsif token.punct?(")") then take.then { open.pop }
         elsif token.punct?(",") && open.last == :call then take.then { complete = false }
         else fail_at(token, "an operator or ')'")

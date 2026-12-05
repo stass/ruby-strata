@@ -45,10 +45,6 @@ sections 12, 13 and 14 are sections 10, 11 and 12 here.
   large relation pays it each time; keeping frozen tables with eagerly
   built indexes on the model would remove it. Measure a loader first.
   Component: `lib/strata/query.rb`, `lib/strata/database.rb`.
-* [Low] **Fact parsing speed.** Parsing facts takes about 120
-  microseconds a fact, 1.5-2.3 s for 12,200 facts, the bottleneck for
-  large tables. Measure before and after on a synthetic table of about
-  12,000 facts. Component: `lib/strata/lexer.rb`, `lib/strata/parser.rb`.
 * [Low] **Release readiness**, when the owner wants it: README with
   worked examples, the gemspec's metadata (homepage; whether the name
   `strata` is free on rubygems.org), a `strata` command (design section
