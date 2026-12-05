@@ -13,9 +13,11 @@ require_relative "reading"
 
 module Strata
   # A program and the rows it states (docs/design.md section 5.1):
-  # the program's own facts, then those of its facts sources (R22's
-  # statement order). sources lists every source's name in that order.
-  # A database keeps the result of each check it completes, one for each
+  # the program's own facts, then those of its facts sources, then the
+  # rows edits added, edit by edit (R22's statement order). sources lists
+  # the name of every source; edits count after them as sources without
+  # a name (R51, R52), and @edits counts the edits that made it. A
+  # database keeps the result of each check it completes, one for each
   # limits value (design section 8), so checking it again, with check or
   # check!, does not evaluate again. It reads the rows it states as a
   # model does (Reading), without evaluating anything, for every relation
@@ -42,14 +44,24 @@ module Strata
       new(program, (program.facts + rows).freeze, (program.sources + sources.map(&:name)).freeze)
     end
 
-    def initialize(program, stated, sources)
+    def initialize(program, stated, sources, edits: 0)
       @program = program
       @stated = stated
       @sources = sources
+      @edits = edits
       @results = Memo.new
       @sorted = Memo.new
+      @statements = Memo.new
       freeze
     end
+
+    # R55: a database that also states the rows; one that states none of
+    # them, every statement of each removed; and one stating new in place
+    # of old. A row an edit adds is located at the call (R51). The
+    # receiver is unchanged.
+    def with(*rows) = edit(call: caller_locations(1, 1).first, add: rows)
+    def without(*rows) = edit(call: caller_locations(1, 1).first, remove: rows)
+    def replace(old, new) = edit(call: caller_locations(1, 1).first, remove: [old], add: [new])
 
     # Every finding and the skipped names (R49 to R52); raises only
     # LimitError.
@@ -71,6 +83,73 @@ module Strata
     private_constant :Result
 
     def result(limits) = @results.fetch(limits) { evaluate(limits) }
+
+    # The database an edit makes. Every row of the edit is taken through
+    # R56 again, so the database holds only values R56 passed whatever
+    # built the row, all of them before any RowError (R46). Then each row's
+    # relation must be one facts may state (R57) and each row must change
+    # something (R55): a row removed is stated and given once, a row added
+    # is neither given twice nor stated by the receiver. replace(old, new)
+    # is one edit, its new row located at the replace call, and R55's
+    # refusal of replace(old, old) is the last rule's: old is stated.
+    # Every row an edit adds is located at its call (R51), with the
+    # edit's source position (R52).
+    def edit(call:, remove: [], add: [])
+      removing = remove.map { key(_1) }
+      adding = add.map { key(_1) }
+      raise RowError.new("an edit of no row changes nothing", relation: nil) if removing.empty? && adding.empty?
+
+      fixed = program.fixed_relations
+      refused = [*removing, *adding].find { fixed.key?(_1.first) }
+      if refused
+        raise RowError.new("#{refused.first} is stated or derived by the rules, so no edit may change it",
+                           relation: refused.first, pattern: pattern(refused))
+      end
+      gone = removing.each_with_object({}) do |key, seen|
+        refuse(key, "is not stated") unless statements.key?(key)
+        refuse(key, "is given twice") if seen.key?(key)
+        seen[key] = true
+      end
+      at = Location.new(file: call.path, line: call.lineno, column: 0, source: edit_source)
+      added = adding.each_with_object({}) do |key, seen|
+        refuse(key, "is already stated") if statements.key?(key)
+        refuse(key, "is given twice") if seen.key?(key)
+        seen[key] = Stated.new(relation: key.first, values: key.last, at:)
+      end
+      self.class.new(program, [*unstate(stated, gone), *added.values].freeze, sources, edits: @edits + 1)
+    end
+
+    # The key, [relation, values], of a row given to an edit; anything
+    # but a row of this program's relations raises ValueError.
+    def key(row)
+      relation = program.relations.each_value.find { _1.row === row }
+      raise ValueError.new("a #{row.class} is not a row of this program", value: row) unless relation
+
+      [relation.name, Value.row(relation, row.to_h).values.freeze]
+    end
+
+    # Raises the RowError of an edit's row that changes nothing. The text
+    # and the pattern are built from the key's checked values, not from
+    # the row the caller gave.
+    def refuse(key, text)
+      row = program[key.first].row.new(**pattern(key))
+      raise RowError.new("#{Finding.row_text(row)} #{text}, so the edit changes nothing",
+                         relation: key.first, pattern: pattern(key))
+    end
+
+    # A key's values by column name.
+    def pattern((name, values)) = program[name].column_names.zip(values).to_h
+
+    # Every row the database states, by key, built on the first edit.
+    def statements = @statements.fetch(:keys) { stated.to_h { [[_1.relation, _1.values], true] } }
+
+    # The statements left when every statement of each row gone, by key,
+    # is removed.
+    def unstate(rows, gone) = gone.empty? ? rows : rows.reject { gone.key?([_1.relation, _1.values]) }
+
+    # The source position of the rows the next edit adds: after every
+    # source and every earlier edit.
+    def edit_source = sources.size + @edits
 
     # The distinct rows the database states of a relation, in R11's order.
     # A relation a rule derives has rows only a model knows.

@@ -308,8 +308,11 @@ well-behaved Ruby object:
   `cadr` relations, `hash` in three `layout` relations).
 * A row's values are checked to be Datalog values when it is built: an
   `Integer` in range, a `Symbol` the language can spell, a UTF-8
-  `String`. `nil`, a `Float` or a missing column raises
-  `Strata::ValueError`. Whether a value fits its column's declared type
+  `String`. `nil`, a `Float`, a missing column or an unknown one raises
+  `Strata::ValueError`. A string is copied to a frozen plain `String`
+  first and the copy is judged and kept, so a `String` subclass's own
+  methods decide nothing and a caller changing its string later changes
+  no row (R56). Whether a value fits its column's declared type
   is a finding instead (section 5.5), so a test can build a bad row on
   purpose.
 
@@ -396,6 +399,20 @@ a row fails at the edit, not by passing for the wrong reason. Only
 relations a facts source may state can be edited (section 4), so the
 in-memory path obeys the same rule as the files.
 
+An edit takes rows of its database's program, built by their relation's
+row class; anything else, a row of another program's class included,
+raises `ValueError`. A row class checks a row built by `new` or by
+`with` (before Ruby 3.3 `Data#with` skips `initialize`, so the row
+class's `with` builds through `new`), and the edit checks every value
+again, so a database holds only values R56 passed whatever built the
+row. A call's rows are taken in
+order, and each must change something: `with(r, r)` and `without(r, r)`
+are refused, and so is an edit given no row. A row an edit adds is
+located at the file and line of the call, column 0 (R51), and the edit
+counts as one more source after every source and every earlier edit, so
+its rows order after them (R22, R52). `replace` is one edit: its new row
+is located at the `replace` call.
+
 The shared rules-test harness is one helper,
 
 ```ruby
@@ -476,7 +493,7 @@ failure; `find` returns `nil` for "absent", and says so in its name.
 | `SourceError` | a file cannot be read, is larger than the source limit, or is not UTF-8 | the path |
 | `ParseError` | a source or a query is not in the grammar | location |
 | `ProgramError` | a program, query or read is ill-formed: an unknown relation or column, a relation declared twice, a type clash, an unsafe or once-used variable, recursion through `not` or an aggregate, a facts source stating a relation the rules define | location |
-| `ValueError` | a Ruby value is not a Datalog value, or a row lacks a column; a limit is not a positive `Integer` | the value |
+| `ValueError` | a Ruby value is not a Datalog value, a row lacks a column or names one its relation lacks, or an edit is given anything but a row of its program; a limit is not a positive `Integer` | the value, or the column's name |
 | `RowError` | `fetch` finds none or several rows, or `find` several; a database is read for a relation a rule derives; an edit changes nothing or names a relation facts may not state | the relation and pattern |
 | `Rejected` | `check!` on a database with findings | the findings |
 | `LimitError` | a run crosses a limit (section 7.4) | the limit and where |
@@ -515,7 +532,13 @@ the tables it reads, the budget it counts toward (R60) and the
 aggregate results it keeps (R43) belong to the check running it. Whole
 nodes are reused, with no bookkeeping per row; an edit to a relation
 most rules read (a citation, a `fact` row) costs one evaluation without
-parsing, which section 7.3 estimates.
+parsing, which section 7.3 estimates. A database an edit made does not
+keep the database it was made from: it keeps the check results it can
+reuse, those of the nearest database in its line of edits that has
+them, and the names of the relations its edits changed since. Every
+node reading none of those relations, directly or through the nodes it
+reads, keeps the reused result. So a loop of edits keeps no chain of
+intermediate databases alive.
 
 ### 6.3 Findings stop what reads them
 
@@ -677,7 +700,7 @@ can fail.
 | naive against semi-naive | random safe, stratified programs give the same model under the semi-naive evaluator and a naive one that reruns every rule until nothing changes | a test-only evaluator that drops one delta join must be caught |
 | indexes | the same programs give the same model with index lookups replaced by scans | a test-only index that omits one row must be caught |
 | order independence | shuffling statements and body literals changes neither the model nor the findings | an unguarded division by a zero in the facts must be a `Failure` in every order |
-| edit equals rebuild | for random edits, `db.with(r).check` equals the check of a database built from scratch with the same rows | a test-only graph that hides one dependency edge must be caught |
+| edit equals rebuild | for random edits, `db.with(r).check` equals the check of a database built from scratch with the same rows | a test-only edit that removes only a row's first statement, and a test-only graph that hides one dependency edge, must each be caught |
 | round trip | `parse(print(tree)) == tree`; `parse(dump(rows)) == rows` | a printer that drops a column must be caught |
 | typing | a program that passes the type check never fails on a value's type | a seeded ill-typed comparison must be refused when the program is built |
 | limits and malformed input | mutated sources raise only `Strata::Error`, and every run ends within its limits | a runaway rule and a cross product must each raise `LimitError` naming the rule |

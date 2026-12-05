@@ -340,6 +340,46 @@ module StrataSpec
       edits: [[:replace, [:r, { x: 1 }], [:r, { x: 1 }]]],
       expect: { error: :RowError, stage: :edit }
     ),
+    Case.new(
+      rule: :R55, title: "without of one row twice in a call is refused",
+      rules: "relation r(x: integer).\n",
+      facts: ["r(x: 1).\n"],
+      edits: [[:without, [:r, { x: 1 }], [:r, { x: 1 }]]],
+      expect: { error: :RowError, stage: :edit }
+    ),
+    Case.new(
+      rule: :R55, title: "replace by a row already stated is refused",
+      rules: "relation r(x: integer).\n",
+      facts: ["r(x: 1).\nr(x: 2).\n"],
+      edits: [[:replace, [:r, { x: 1 }], [:r, { x: 2 }]]],
+      expect: { error: :RowError, stage: :edit }
+    ),
+    Case.new(
+      rule: :R55, title: "without removes a row an earlier edit added",
+      rules: "relation r(x: integer).\n",
+      facts: ["r(x: 1).\n"],
+      edits: [[:with, [:r, { x: 2 }]], [:without, [:r, { x: 2 }]]],
+      expect: { rows: { r: [{ x: 1 }] } }
+    ),
+    Case.new(
+      rule: :R52, title: "a row added by an edit sorts after every source",
+      rules: "relation r(x: 0..9).\n",
+      facts: ["r(x: 20).\n"],
+      edits: [[:with, [:r, { x: 10 }]]],
+      expect: { findings: [{ misfit: [:r, { x: 20 }], column: :x }, { misfit: [:r, { x: 10 }], column: :x }] }
+    ),
+    Case.new(
+      rule: :R52, title: "rows added by edits sort edit by edit",
+      rules: "relation r(x: 0..9).\n",
+      edits: [[:with, [:r, { x: 12 }]], [:with, [:r, { x: 11 }]]],
+      expect: { findings: [{ misfit: [:r, { x: 12 }], column: :x }, { misfit: [:r, { x: 11 }], column: :x }] }
+    ),
+    Case.new(
+      rule: :R52, title: "rows of one edit sort by row",
+      rules: "relation r(x: 0..9).\n",
+      edits: [[:with, [:r, { x: 12 }], [:r, { x: 11 }]]],
+      expect: { findings: [{ misfit: [:r, { x: 11 }], column: :x }, { misfit: [:r, { x: 12 }], column: :x }] }
+    ),
 
     Case.new(
       rule: :R56, title: "nil is no value",
@@ -411,6 +451,12 @@ module StrataSpec
       rule: :R56, title: "a row missing a column is refused",
       rules: "relation r(x: integer, y: integer).\n",
       edits: [[:with, [:r, { x: 1 }]]],
+      expect: { error: :ValueError, stage: :edit }
+    ),
+    Case.new(
+      rule: :R56, title: "a row naming an unknown column is refused",
+      rules: "relation r(x: integer).\n",
+      edits: [[:with, [:r, { x: 1, y: 2 }]]],
       expect: { error: :ValueError, stage: :edit }
     ),
     Case.new(

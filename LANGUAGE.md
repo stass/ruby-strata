@@ -227,7 +227,8 @@ every statement after the first: a `Restated` finding whose `row` is the
 row and whose `first` is the location of its first statement. Statements
 count in order: the program's rules sources in the order given, then the
 database's facts sources in the order given, each in text order, then
-rows added by edits (R55) in the order added. Inner facts of a block
+rows added by edits (R55), edit by edit in the order the edits were
+made. Inner facts of a block
 count like any other. A row a rule derives is never a statement, so
 deriving a stated row is not a restatement.
 
@@ -540,7 +541,8 @@ statement at fault.
 
 **R52. Finding order.** `findings` is sorted by location (source in the
 statement order of R22, then line, then column; rows added by edits come
-after every source, in the order added), then by kind in the order
+after every source, edit by edit in the order made, and the rows of one
+edit share its location), then by kind in the order
 `Violation`, `Misfit`, `Dangling`, `Duplicate`, `Missing`, `Restated`,
 `Failure`, then: violations by their bindings' values in variable order;
 `Misfit` and `Dangling` by row (R11), then by the column's position in
@@ -566,7 +568,8 @@ them (every statement of each is removed), and `db.replace(old, new)` is
 as it was; its check equals that of a database stating the same rows
 from the start, apart from the locations of the edited rows. An edit that changes nothing raises `RowError`: `with` of
 a row already stated or given twice in the call, `without` of a row not
-stated, and `replace` with `old` equal to `new`.
+stated or given twice in the call, `with` or `without` given no row,
+and `replace` with `old` equal to `new`.
 
 **R56. Values from Ruby.** A row built in Ruby must hold, in every
 column, a Strata value: an `Integer` with magnitude below 2^64, a
@@ -767,9 +770,9 @@ so the owner can check each one.
     `LimitError`, not `ParseError` (R8, R59), and parentheses count
     toward an expression's depth (R33); the source size limit raises
     `SourceError`, as the design's error table says.
-19. `with` of a row given twice in one call, and `replace(r, r)`, are
-    refused as no-op edits (R55); `without` removes every statement of a
-    row.
+19. `with` or `without` of a row given twice in one call, an edit of no
+    row, and `replace(r, r)` are refused as no-op edits (R55); `without`
+    removes every statement of a row.
 20. The refused column names (R14) are the public methods of `Data`
     that Ruby itself defines, told by their source location, so a
     library such as `json`, `psych` or `pp` does not change them, plus the names beginning with `initialize`:

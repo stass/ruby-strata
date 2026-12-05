@@ -22,9 +22,42 @@ module Strata
     # otherwise. The message quotes an integer or a symbol, and describes
     # anything else by its class and fault, so no caller object is
     # printed.
-    def check(value)
+    def check(value) = judged(value, given: value)
+
+    # The Strata value a row keeps of a value given from Ruby (R56): an
+    # Integer or a Symbol itself, a String as a frozen plain copy, so a
+    # caller changing its string later changes no row. The copy is what is
+    # judged, so a String subclass's own methods decide nothing, and then
+    # interned (String#-@), so equal strings share one object. Raises
+    # ValueError, carrying the value given, as check does.
+    def copy(value)
+      case value
+      in String then judged(String.new(value), given: value).then { -_1 }
+      else judged(value, given: value)
+      end
+    end
+
+    # The values of a row given from Ruby as column keywords (R56), by
+    # column name in declaration order, each a copy; raises ValueError for
+    # a column the relation lacks or one not given, carrying its name, or
+    # for a value that is no Strata value.
+    def row(relation, given)
+      unknown = given.keys - relation.column_names
+      unless unknown.empty?
+        column = unknown.first
+        named = column.is_a?(Symbol) ? column.inspect : "named by a #{column.class}"
+        raise ValueError.new("#{relation.name} has no column #{named}", value: column)
+      end
+
+      relation.column_names.to_h do |name|
+        value = given.fetch(name) { raise ValueError.new("a row of #{relation.name} lacks column #{name}", value: name) }
+        [name, copy(value)]
+      end
+    end
+
+    def judged(value, given:)
       fault = fault(value)
-      raise ValueError.new("#{fault}, not a Strata value", value:) if fault
+      raise ValueError.new("#{fault}, not a Strata value", value: given) if fault
 
       value
     end
@@ -48,6 +81,6 @@ module Strata
       elsif CONTROL.match?(string) then "a string holding a control character"
       end
     end
-    private_class_method :fault, :string_fault
+    private_class_method :judged, :fault, :string_fault
   end
 end

@@ -55,18 +55,21 @@ module Strata
     # domain chain ends in, else decimal (R61).
     def self.base(column) = column.root.is_a?(Interval) ? column.root.base : :dec
 
-    private
-
-    def pairs_text(hash) = hash.map { |name, value| "#{name}: #{Syntax.literal(value, @bases.fetch(name, :dec))}" }.join(", ")
-    def key_text = key.empty? ? "the relation" : pairs_text(key)
-
-    def row_text(row)
+    # A row as a fact, "register(id: :reg_tv_mode, address: 0o764104)",
+    # its integers in their columns' bases.
+    def self.row_text(row)
       relation = row.class.relation
       columns = relation.columns.zip(row.to_h.values).map do |column, value|
         "#{column.name}: #{Syntax.literal(value, Finding.base(column))}"
       end
       "#{relation.name}(#{columns.join(', ')})"
     end
+
+    private
+
+    def pairs_text(hash) = hash.map { |name, value| "#{name}: #{Syntax.literal(value, @bases.fetch(name, :dec))}" }.join(", ")
+    def key_text = key.empty? ? "the relation" : pairs_text(key)
+    def row_text(row) = Finding.row_text(row)
   end
 
   Violation = Data.define(:label, :bindings, :rows, :location) do

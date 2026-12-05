@@ -41,7 +41,10 @@ module Strata
   # An ill-formed program: names, types, safety, stratification.
   class ProgramError < Error; end
   # A Ruby value the interface cannot take: not a Strata value (R56, R58),
-  # or a limit that is not a positive Integer (R60). value is that value.
+  # a row's column missing or unknown (R56), anything but a row of its
+  # program given to an edit (docs/design.md section 5.6), or a limit
+  # that is not a positive Integer (R60). value is that value, or the
+  # column's name.
   class ValueError < Error
     attr_reader :value
 

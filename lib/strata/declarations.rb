@@ -4,6 +4,7 @@
 
 require_relative "errors"
 require_relative "syntax"
+require_relative "value"
 
 module Strata
   BASE_TYPES = %i[integer symbol string].freeze
@@ -52,9 +53,15 @@ module Strata
 
     # The relation with its row class, Data over the column names, whose
     # class method relation gives the relation back
-    # (docs/design.md section 5.2).
+    # (docs/design.md section 5.2). Building a row checks its columns and
+    # values and keeps a copy of each string (R56), with new or with:
+    # before Ruby 3.3, Data#with builds a row without initialize, so with
+    # builds it through new.
     def row_class(relation)
-      row = Data.define(*relation.column_names)
+      row = Data.define(*relation.column_names) do
+        def initialize(**given) = super(**Value.row(self.class.relation, given))
+        def with(**changes) = changes.empty? ? self : self.class.new(**to_h, **changes)
+      end
       relation.with(row:).tap { |with_row| row.define_singleton_method(:relation) { with_row } }
     end
 
