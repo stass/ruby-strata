@@ -130,7 +130,7 @@ Consequences for the code imported from part 3:
   variants. Under this model they are not findings. Compiling plan
   variants lazily is still worth doing, for speed and simplicity.
 * Edit LANGUAGE.md R46, R59 and R60 and the design's sections 7.4, 8 and
-  14 in place to this model, present tense. Delete or rewrite the spec
+  12 (docs/design.md numbering) in place to this model, present tense. Delete or rewrite the spec
   cases that test the deleted charges; keep those for the structural
   limits and the runaway guards.
 
@@ -257,7 +257,7 @@ Paste this to start the next session in the Strata repository:
 > (string hashing, index postings and construction, memo-key widths,
 > finding and combination memory), keep a simple rows cap and step count,
 > compile plan variants lazily, and edit LANGUAGE.md R46, R59, R60, the
-> design's sections 7.4, 8 and 14, and the spec cases in place, present
+> design's sections 7.4, 8 and 12 (Risks; docs/design.md numbering), and the spec cases in place, present
 > tense. Expect to delete more than you add. Done when the suite passes on
 > Ruby 3.2 and the current Ruby, the reference and design describe the
 > model, and `TODO.md` no longer lists the three hostile-program findings.
