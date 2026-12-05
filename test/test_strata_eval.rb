@@ -103,14 +103,17 @@ class StrataDroppedDeltaEvaluator < Strata::Evaluator
   def variants(...) = super.then { _1.size > 1 ? _1[0..-2] : _1 }
 end
 
-# An evaluator that counts the semi-naive variants it compiles.
+# An evaluator counting the rule chains it compiles, and among them the
+# semi-naive variants.
 class StrataCompileCountingEvaluator < Strata::Evaluator
+  def chains_compiled = @chains_compiled || 0
   def variants_compiled = @variants_compiled || 0
 
   private
 
-  def rule_chain(checked, index, views: {}, first: nil)
-    @variants_compiled = variants_compiled + 1 if first
+  def compile_rule(checked, views:)
+    @chains_compiled = chains_compiled + 1
+    @variants_compiled = variants_compiled + 1 unless views.empty?
     super
   end
 end
@@ -279,5 +282,62 @@ class TestStrataEval < Minitest::Test
     rows = (1..3000).map { "e(a: #{_1}, b: #{_1 + 1})." }.join("\n")
     program = Strata.program(text: "relation e(a: integer, b: integer).\nrelation r(a: integer).\n#{rows}\nr(a: 1).\nr(a: b) if r(a:), e(a:, b:).\n")
     assert_equal 3001, program.database.check!.rows(:r).count
+  end
+
+  def counted_check(database)
+    evaluator = StrataCompileCountingEvaluator.new(database.program, database.stated, limits: Strata::Limits.new)
+    evaluator.call
+    evaluator.chains_compiled
+  end
+
+  def test_the_databases_of_one_program_share_its_compiled_rules
+    program = Strata.program(text: "relation e(a: integer).\nrelation r(a: integer).\nr(a:) if e(a:).\n" \
+                                   "r(a: b) if r(a:), b = a + 1, b < 5.\n")
+    assert_equal 2, counted_check(program.database(text: "e(a: 1).\n"))
+    assert_equal 0, counted_check(program.database(text: "e(a: 2).\n"))
+  end
+
+  # Its plans are keyed by the program's own statements, so a program is
+  # never copied with some of them changed.
+  def test_a_program_is_not_copied_with_its_plans
+    program = Strata.program(text: "relation e(a: integer).\nrelation r(a: integer).\ne(a: 1).\ne(a: 2).\n" \
+                                   "r(a:) if e(a:), a = 1.\nr(a:) if e(a:), a = 2.\n")
+    assert_equal [1, 2], program.database.check!.rows(:r).map(&:a)
+    assert_raises(Strata::Error) { program.with(rules: [program.rules[1]].freeze) }
+  end
+
+  # A compiled chain is shared, so whatever it reads must be the check's
+  # own: the tables, and the results its aggregate keeps (R43).
+  def test_databases_sharing_compiled_rules_read_only_their_own_rows
+    program = Strata.program(text: "relation e(a: integer, b: integer).\nrelation n(a: integer, c: integer).\n" \
+                                   "relation k(a: integer).\nk(a: 1).\nn(a:, c:) if k(a:), c = count { e(a:, b:), b > 0 }.\n" \
+                                   "forbid big if n(a:, c:), c > 1.\n")
+    small = program.database(text: "e(a: 1, b: 1).\n")
+    large = program.database(text: "e(a: 1, b: 1).\ne(a: 1, b: 2).\ne(a: 1, b: 3).\n")
+    assert_equal [{ a: 1, c: 1 }], small.check!.rows(:n).map(&:to_h)
+    assert_equal [[{ a: 1, c: 3 }]], large.check.findings.map { _1.rows.map(&:to_h) }
+    assert_equal [{ a: 1, c: 1 }], program.database(text: "e(a: 1, b: 2).\n").check!.rows(:n).map(&:to_h)
+  end
+
+  def test_a_database_keeps_its_check_result
+    clean = Strata.program(text: "relation e(a: integer).\ne(a: 1).\n").database
+    assert_same clean.check, clean.check
+    assert_same clean.check!, clean.check!
+    assert_same clean.check(limits: Strata::Limits.new), clean.check
+    rejected = Strata.program(text: "relation e(a: integer).\ne(a: 1).\ne(a: 1).\n").database
+    first = assert_raises(Strata::Rejected) { rejected.check! }
+    assert_same rejected.check.findings, first.findings
+  end
+
+  # Design section 8: a database keeps a result for each limits value, so
+  # a check with tighter limits than a kept result still crosses them.
+  def test_a_check_with_other_limits_evaluates_again
+    rows = (1..40).map { "e(a: #{_1})." }.join("\n")
+    database = Strata.program(text: "relation e(a: integer).\nrelation p(a: integer, b: integer).\n#{rows}\n" \
+                                    "p(a:, b:) if e(a:), e(a: b).\n").database
+    assert_empty database.check.findings
+    assert_raises(Strata::LimitError) { database.check(limits: Strata::Limits.new(steps: 100)) }
+    assert_raises(Strata::LimitError) { database.check!(limits: Strata::Limits.new(rows: 10)) }
+    assert_same database.check!, database.check!
   end
 end

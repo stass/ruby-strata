@@ -27,9 +27,7 @@ The two Low items here are one work package (handoff section 5, item 4).
   6.2, 8): `db.with`, `db.without` and `db.replace` returning new
   databases; refused no-op edits (R55); sharing unchanged work after an
   edit (6.2: one graph, recompute only what an edit reaches; relic's reuse
-  of earlier results is a reference); a database keeping its check
-  result, and plans compiled once per program instead of on every check
-  (a [Medium] debt on its own: design sections 6.2 and 8); row access
+  of earlier results is a reference); row access
   (`db[:relation]`, `fetch` by key, Enumerators of `Data`); queries by pattern and by query string (R58), with the
   error and location of a query that crosses a limit of R60 decided in
   the reference (`Budget#crossed` in `lib/strata/store.rb` names only

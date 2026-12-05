@@ -6,6 +6,7 @@ require_relative "errors"
 require_relative "syntax"
 require_relative "declarations"
 require_relative "checker"
+require_relative "memo"
 
 module Strata
   # A row a rules source states (R19, R21): the relation, the values in
@@ -18,9 +19,16 @@ module Strata
   # lists the stated rows in statement order (R22); rules and constraints
   # hold one Checked each; nodes lists the nodes of R44, each a list of
   # relation names, every node after the nodes it depends on; sources
-  # names the rules sources in order.
-  Program = Data.define(:relations, :facts, :rules, :constraints, :nodes, :sources) do
+  # names the rules sources in order. plans is the Memo of the chains the
+  # evaluator compiles from the rules and constraints, each on its first
+  # use, shared by every database and check of the program (design section
+  # 6.2). Its plans are keyed by the positions of its rules and
+  # constraints, so a program is built only by build and never copied
+  # with members changed.
+  Program = Data.define(:relations, :facts, :rules, :constraints, :nodes, :sources, :plans) do
     def [](name) = relations.fetch(name)
+
+    def with(**) = raise(Error, "a program is built from its sources, never copied with members changed")
 
     # The database of this program and its facts sources (R2, R23).
     def database(files: [], text: []) = Database.build(self, files:, text:)
@@ -38,7 +46,8 @@ module Strata
       constraints = statements.grep(Syntax::Forbid).map { Checker.constraint(_1, relations) }
       labels(constraints.map(&:statement), relations)
       nodes = Graph.new(relations, rules).nodes
-      new(relations:, facts:, rules: rules.freeze, constraints: constraints.freeze, nodes:, sources: sources.freeze)
+      new(relations:, facts:, rules: rules.freeze, constraints: constraints.freeze, nodes:, sources: sources.freeze,
+          plans: Memo.new)
     end
 
     # R47: a label names one constraint and no relation.

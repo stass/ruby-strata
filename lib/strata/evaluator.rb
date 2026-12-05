@@ -13,7 +13,12 @@ module Strata
   # stored, then the nodes run in the program's order, each to its fixed
   # point and then checked against its declarations, then the
   # constraints. call returns the report and the tables. An evaluator is
-  # used once; it raises only LimitError (R60).
+  # used once; it raises only LimitError (R60). The chains it runs are
+  # compiled on their first use and kept in the program's plans, shared
+  # with every other check of the program, so compile_rule and
+  # compile_constraint read only the program; the check's tables and
+  # budget reach a chain through its run's Plan::Context, and its leaf
+  # through the run as well.
   #
   # store is the table class, a seam for tests that replace it.
   class Evaluator
@@ -21,6 +26,7 @@ module Strata
       @program = program
       @budget = Budget.new(limits)
       @tables = program.relations.transform_values { store.new(_1) }
+      @context = Plan::Context.of(@tables, @budget)
       @stated = stated
       @findings = []
       @unclean = {}
@@ -34,7 +40,7 @@ module Strata
     def call
       @stated.each { state(_1) }
       @program.nodes.each { node(_1) }
-      @program.constraints.each { constraint(_1) }
+      @program.constraints.each_with_index { constraint(_1, _2) }
       findings = @findings.sort_by(&:first).map(&:last).freeze
       [Report.new(findings:, skipped: @skipped.sort.freeze), @tables]
     end
@@ -150,39 +156,48 @@ module Strata
       members.each_with_index.map do |delta, position|
         olds = members.take(position)
         views = { delta => :delta, **olds.to_h { [_1, :old] } }
-        Variant.new(run: lazily { rule_chain(checked, index, views:, first: delta) },
+        Variant.new(run: lazily { rule_chain(checked, index, views:) },
                     reads_delta: @tables.fetch(atoms[delta].relation),
                     reads_old: olds.map { @tables.fetch(atoms[_1].relation) })
       end
     end
 
-    # A lambda that compiles a chain on its first call and runs it on
+    # A lambda that builds a runner on its first call and runs it on
     # every call.
-    def lazily(&compile)
-      chain = nil
-      -> { (chain ||= compile.()).() }
+    def lazily(&build)
+      runner = nil
+      -> { (runner ||= build.()).() }
     end
 
-    # A lambda running one rule (or variant), gathering what it derives;
-    # compiled once, run in every round. A failing binding throws
-    # Plan::FAIL with a Plan::Thrown.
-    def rule_chain(checked, index, views: {}, first: nil)
-      plan = Plan.new(checked, tables: @tables, budget: @budget)
-      head = checked.statement.head
-      relation = @program[head.relation]
-      table = @tables.fetch(head.relation)
-      expressions = relation.column_names.map do |column|
-        Expressions.compile(head.args.find { _1.column == column }.value, plan.slot_reader)
-      end
+    # A lambda running one rule (or variant) in this check, gathering what
+    # it derives; the chain is the program's, compiled once and run in
+    # every round. The rule's index and the views name the chain. A
+    # failing binding throws Plan::FAIL with a Plan::Thrown.
+    def rule_chain(checked, index, views: {})
+      plan, chain, head = @program.plans.fetch([:rule, index, views]) { compile_rule(checked, views:) }.deconstruct
+      table = @tables.fetch(checked.statement.head.relation)
       leaf = lambda do |b, failed|
         plan.fail(failed) if failed
-        values = expressions.map { _1.(b) }
+        values = head.map { _1.(b) }
         failure = values.find { _1.is_a?(Failed) }
         plan.fail(failure) if failure
         derived(table, values.freeze, index)
       end
-      chain = plan.chain(leaf, views:, first:)
-      -> { plan.run(chain) }
+      -> { plan.run(chain, context: @context, leaf:) }
+    end
+
+    # A plan, its chain and, for a rule, the head's column values in
+    # column order. The plan is frozen once compiled, so nothing a check
+    # does can be kept in it.
+    Compiled = Data.define(:plan, :chain, :head)
+
+    def compile_rule(checked, views:)
+      plan = Plan.new(checked, relations: @program.relations)
+      head = checked.statement.head
+      values = @program[head.relation].column_names.map do |column|
+        Expressions.compile(head.args.find { _1.column == column }.value, plan.slot_reader)
+      end
+      Compiled.new(plan:, chain: plan.chain(views:), head: values.freeze).tap { plan.freeze }
     end
 
     # A derived row: the first rule in statement order deriving it locates
@@ -273,14 +288,15 @@ module Strata
     end
 
     # R47, R48: one Violation for each distinct combination of the
-    # constraint's variables, with the least combination of rows giving it.
-    def constraint(checked)
+    # constraint's variables, with the least combination of rows giving
+    # it. The chain is the program's, compiled once (constraint index).
+    def constraint(checked, index)
       forbid = checked.statement
       if Evaluator.relations_of(forbid.body).any? { @unclean.key?(_1) }
         @skipped << forbid.label
         return
       end
-      plan = Plan.new(checked, tables: @tables, budget: @budget)
+      plan, chain, = @program.plans.fetch([:constraint, index]) { compile_constraint(checked) }.deconstruct
       names = forbid.body.flat_map { _1.is_a?(Syntax::Aggregate) ? [_1.result.name] : Syntax.variables(_1) }.uniq
       slots = names.map { plan.slot(_1) }
       row_slots = plan.row_slots
@@ -293,13 +309,18 @@ module Strata
         found[values] = rows if known.nil? || (rows_key(rows) <=> rows_key(known)).negative?
       end
       failure = catch(Plan::FAIL) do
-        plan.run(plan.chain(leaf))
+        plan.run(chain, context: @context, leaf:)
         nil
       end
       return failed(failure) if failure
 
       bases = names.to_h { [_1, binding_base(forbid, _1)] }.freeze
       found.each { |values, rows| violation(forbid, names, values, rows, bases) }
+    end
+
+    def compile_constraint(checked)
+      plan = Plan.new(checked, relations: @program.relations)
+      Compiled.new(plan:, chain: plan.chain, head: nil).tap { plan.freeze }
     end
 
     def rows_key(rows) = rows.map { Order.row_key(_1) }

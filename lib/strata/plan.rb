@@ -118,13 +118,19 @@ module Strata
   # (docs/design.md section 7.2): one step per literal, each calling
   # the rest of the chain once for every binding it lets through, with the
   # binding's slots and its failure so far (nil, or the first Failed met).
-  # The leaf a caller gives receives every binding the positive atoms
+  # The leaf a run gives receives every binding the positive atoms
   # outside braces produce that no literal made false (R40); a failed one
   # arrives with its Failed. Nothing is generated as source text.
   #
+  # A plan and its chains are a function of the program alone, so one
+  # compiled chain serves every check (design section 6.2): what belongs
+  # to one check, its Context and its leaf, reaches the chain through the
+  # slots of the run, never through what the lambdas capture.
+  #
   # Slots: one per variable (Checked#types' keys), then one per positive
   # atom outside braces holding the row it matched (for a violation's
-  # rows, R48), then one holding the fold an aggregate is running.
+  # rows, R48), then one holding the fold an aggregate is running, one
+  # holding the run's Context and one holding its leaf.
   #
   # Order: the positive atoms come first, each next one the atom with the
   # most columns bound by constants or earlier atoms (relic
@@ -143,18 +149,25 @@ module Strata
     # constraint it belongs to.
     Thrown = Data.define(:failed, :statement)
 
+    # What a chain reads that belongs to one check: the table of each
+    # relation by name, the Budget its steps count toward (R60), and the
+    # results each aggregate keeps during the check (R43), by the fold's
+    # own token.
+    Context = Data.define(:tables, :budget, :folds) do
+      def self.of(tables, budget) = new(tables:, budget:, folds: {}.compare_by_identity)
+    end
+
     # Access of an atom (see access).
     # never is true when a constant lies outside its column's interval,
     # so the atom matches no row (R30).
-    Access = Data.define(:table, :positions, :readers, :binds, :repeats, :never)
+    Access = Data.define(:relation, :positions, :readers, :binds, :repeats, :never)
     CLASSES = { integer: Integer, symbol: Symbol, string: String }.freeze
 
     attr_reader :width
 
-    def initialize(checked, tables:, budget:)
+    def initialize(checked, relations:)
       @checked = checked
-      @tables = tables
-      @budget = budget
+      @relations = relations
       @statement = checked.statement
       body = checked.statement.body
       @slots = checked.types.keys.each_with_index.to_h
@@ -164,7 +177,9 @@ module Strata
       @aggregates = body.grep(Syntax::Aggregate)
       @assigns = checked.binders.each_with_object({}.compare_by_identity) { |(name, literal), map| map[literal] = name }
       @fold_slot = @slots.size + @atoms.size
-      @width = @fold_slot + 1
+      @context_slot = @fold_slot + 1
+      @leaf_slot = @fold_slot + 2
+      @width = @fold_slot + 3
     end
 
     # The slot of an outer variable, and the slots of the rows the
@@ -173,16 +188,24 @@ module Strata
     def row_slots = (0...@atoms.size).map { @slots.size + _1 }
     def slot_reader = method(:slot)
 
-    # The chain ending in leaf. views maps the index of a positive atom
-    # outside braces to :old or :delta (default :all); first is the index of
-    # the atom to run first, as the delta atom of a semi-naive variant is.
-    def chain(leaf, views: {}, first: nil)
-      steps = schedule(@atoms.each_with_index.to_a, @others, scope: nil, bound: {}, first:)
+    # The chain ending in the leaf of its run. views maps the index of a
+    # positive atom outside braces to :old or :delta (default :all); the
+    # atom reading the delta, as a semi-naive variant's does, runs first.
+    def chain(views: {})
+      leaf_slot = @leaf_slot
+      leaf = ->(b, failed) { b[leaf_slot].(b, failed) }
+      steps = schedule(@atoms.each_with_index.to_a, @others, scope: nil, bound: {}, first: views.key(:delta))
       steps.reverse.reduce(leaf) { |rest, step| compile_step(step, rest, views) }
     end
 
-    # Runs a chain over fresh slots.
-    def run(chain) = chain.(Array.new(@width), nil)
+    # Runs a chain over fresh slots, reading the check's context and
+    # ending in leaf.
+    def run(chain, context:, leaf:)
+      b = Array.new(@width)
+      b[@context_slot] = context
+      b[@leaf_slot] = leaf
+      chain.(b, nil)
+    end
 
     # Ends the rule's node or the constraint with a Failure (R40).
     def fail(failed) = throw(FAIL, Thrown.new(failed:, statement: @statement))
@@ -283,8 +306,8 @@ module Strata
     # column order, each with a lambda giving its value; and the columns
     # that bind a variable, or repeat one the atom itself binds.
     def access(atom, bound, scope)
-      table = @tables.fetch(atom.relation)
-      position = table.relation.columns.each_with_index.to_h { [_1.name, _2] }
+      relation = @relations.fetch(atom.relation)
+      position = relation.columns.each_with_index.to_h { [_1.name, _2] }
       keys = []
       binds = []
       repeats = []
@@ -294,7 +317,7 @@ module Strata
         column = position.fetch(arg.column)
         case arg.value
         in Syntax::Const[value:]
-          type = table.relation.columns[column].type
+          type = relation.columns[column].type
           never ||= type.is_a?(Interval) && !(type.low..type.high).cover?(value)
           constant = value.is_a?(String) ? -value : value
           keys << [column, ->(_) { constant }]
@@ -309,7 +332,7 @@ module Strata
         end
       end
       keys.sort_by!(&:first)
-      Access.new(table:, positions: keys.map(&:first).freeze, readers: keys.map(&:last), binds:, repeats:, never:)
+      Access.new(relation:, positions: keys.map(&:first).freeze, readers: keys.map(&:last), binds:, repeats:, never:)
     end
 
     def reader(index) = ->(b) { b[index] }
@@ -320,13 +343,16 @@ module Strata
     # base type (a misfit row binds nothing, R20).
     def scan(atom, bound, scope, view, rest, row_slot)
       access = access(atom, bound, scope)
-      table, positions, readers, binds, repeats, never = access.deconstruct
+      relation, positions, readers, binds, repeats, never = access.deconstruct
       return ->(_, _) {} if never
 
-      whole = positions.size == table.relation.columns.size
-      budget = @budget
+      whole = positions.size == relation.columns.size
+      name = relation.name
+      context_slot = @context_slot
       statement = @statement
-      visit = lambda do |b, failed, values|
+      # The budget is read from the context once for each scan, not for
+      # each candidate row.
+      visit = lambda do |b, failed, values, budget|
         budget.step(statement)
         next unless repeats.all? { |p, q| values[p] == values[q] }
         next unless binds.all? { |p, _, type| values[p].is_a?(type) }
@@ -336,14 +362,17 @@ module Strata
         rest.(b, failed)
       end
       lambda do |b, failed|
+        context = b[context_slot]
+        table = context.tables.fetch(name)
+        budget = context.budget
         lo, hi = range(table, view)
-        if positions.empty? then table.each_in(lo, hi) { visit.(b, failed, _1) }
+        if positions.empty? then table.each_in(lo, hi) { visit.(b, failed, _1, budget) }
         else
           key = readers.map { _1.(b) }
           if whole
             id = table.id(key)
-            visit.(b, failed, table.rows[id]) if id && id >= lo && id < hi
-          else table.each_in(lo, hi, table.lookup(positions, key)) { visit.(b, failed, _1) }
+            visit.(b, failed, table.rows[id], budget) if id && id >= lo && id < hi
+          else table.each_in(lo, hi, table.lookup(positions, key)) { visit.(b, failed, _1, budget) }
           end
         end
       end
@@ -361,7 +390,9 @@ module Strata
     # complete, so the whole of it is read.
     def negation(atom, scope)
       all_bound = Syntax.variables(atom).to_h { [key(_1, scope), true] }
-      table, positions, readers, _, _, never = access(atom, all_bound, scope).deconstruct
+      relation, positions, readers, _, _, never = access(atom, all_bound, scope).deconstruct
+      name = relation.name
+      context_slot = @context_slot
       lambda do |b|
         values = readers.map { _1.(b) }
         failed = values.find { _1.is_a?(Failed) }
@@ -369,6 +400,7 @@ module Strata
 
         next true if never
 
+        table = b[context_slot].tables.fetch(name)
         positions.empty? ? table.size.zero? : table.lookup(positions, values).empty?
       end
     end
@@ -389,7 +421,8 @@ module Strata
 
     # R43: the fold over the braces' solutions under the shared variables'
     # values, computed once for each combination of them: everything the
-    # braces read is complete (R45), so the result is kept. A failing
+    # braces read is complete (R45), so the result is kept for the rest of
+    # the check, in the context's folds under the fold's token. A failing
     # inner binding fails the whole fold; min and max over no solutions
     # give EMPTY, which drops the outer binding.
     def fold(aggregate)
@@ -398,22 +431,25 @@ module Strata
       shared_slots = shared.map { slot(_1) }
       x = aggregate.of && slot(key(aggregate.of.name, scope))
       fold_slot = @fold_slot
-      inner_fail = Object.new.freeze
-      leaf = ->(b, failed) { failed ? throw(inner_fail, failed) : b[fold_slot].add(x && b[x]) }
+      context_slot = @context_slot
+      # The fold's identity: the tag a failing inner binding throws to,
+      # and the key of its results in the context's folds.
+      token = Object.new.freeze
+      leaf = ->(b, failed) { failed ? throw(token, failed) : b[fold_slot].add(x && b[x]) }
       atoms = aggregate.body.grep(Syntax::Atom).map { [_1, nil] }
       literals = aggregate.body.reject { _1.is_a?(Syntax::Atom) }
       steps = schedule(atoms, literals, scope:, bound: shared.to_h { [_1, true] }, first: nil)
       inner = steps.reverse.reduce(leaf) { |rest, step| compile_step(step, rest, {}) }
       kind = aggregate.kind
-      memo = {}
       lambda do |b|
         values = shared_slots.map { b[_1] }
         failed = values.find { _1.is_a?(Failed) }
         next failed if failed
 
+        memo = b[context_slot].folds[token] ||= {}
         memo.fetch(values) do
           b[fold_slot] = Fold.new(kind)
-          memo[values] = catch(inner_fail) do
+          memo[values] = catch(token) do
             inner.(b, nil)
             b[fold_slot].result
           end

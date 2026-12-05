@@ -494,7 +494,12 @@ function of the relations it reads. `db.with(row)` copies the one stated
 relation it changes; every other relation is the same object in both
 databases. When the new database is checked, a node none of whose inputs
 changed is not evaluated again: it is the parent's result. Parsing,
-typing and planning belong to the program and are never repeated. Whole
+typing and planning belong to the program and are never repeated: a
+rule's or constraint's plan is compiled the first time a check runs it
+and kept by the program, and every check of every database of the
+program runs that one plan. A compiled plan holds nothing of a check;
+the tables it reads, the budget it counts toward (R60) and the
+aggregate results it keeps (R43) belong to the check running it. Whole
 nodes are reused, with no bookkeeping per row; an edit to a relation
 most rules read (a citation, a `fact` row) costs one evaluation without
 parsing, which section 7.3 estimates.
@@ -544,11 +549,13 @@ once. The lexer and parser are hand-written (recursive descent over
   set to the rows that have them. The plans say which column sets are
   looked up, so the program bounds the number of indexes; an index is
   built at its first lookup.
-* A plan orders a body's positive atoms (bound columns first, smaller
-  relations first), then places the other literals by the rule of
-  section 4. It becomes a chain of Ruby lambdas, one per literal, reading
-  and writing numbered variable slots. No Ruby source is generated and
-  nothing is `eval`ed.
+* A plan orders a body's positive atoms (most bound columns first, text
+  order breaking ties), then places the other literals by the rule of
+  section 4. The order depends on the program alone, never on a
+  database's rows, so one plan serves every database (section 6.2). It
+  becomes a chain of Ruby lambdas, one per literal, reading and writing
+  numbered variable slots; the check running it hands it its tables in a
+  slot. No Ruby source is generated and nothing is `eval`ed.
 * Within a node, rules run semi-naively: after the first round a
   recursive rule joins only against the rows the previous round added.
   A node without recursion runs each rule once. A relation's rows are
@@ -557,8 +564,8 @@ once. The lexer and parser are hand-written (recursive descent over
   variants (variant i reads atom i's new rows, the older rows of the
   atoms before it and all rows of those after it), so each derivation is
   made exactly once; a round's rows are inserted after it. A variant is
-  compiled the first time it has work, so one whose views stay empty
-  costs nothing. This is the fixed point of relic's evaluation design
+  compiled the first time a check gives it work, so one whose views stay
+  empty costs nothing. This is the fixed point of relic's evaluation design
   (`~/relic`, `specs/design-eval.md`).
 
 ### 7.3 Expected performance (provisional)
@@ -617,11 +624,23 @@ operating-system limits on memory and time.
 ## 8. Concurrency and failure
 
 Programs, databases, reports, models, rows and findings are immutable
-after construction and may be read from any number of threads. The rules
+after construction (what they keep, below, never changes what they
+answer) and may be read from any number of threads. The rules
 tests run their cases in parallel against one shared base database, each
-deriving its own edited value. A database keeps the result of its check;
-two threads that ask together may both compute it, and the results are
-equal. Nothing is promised about Ractors.
+deriving its own edited value. A database keeps the result of its check,
+so a second `check` or `check!` returns the same report or model, or
+raises `Rejected` with the same findings, without evaluating again. It
+keeps one result for each `limits:` value it completes a check under: a
+check under other limits evaluates again, and a check that crosses a
+limit keeps nothing, so a check's outcome is always that
+of a fresh database with the same rows under the same limits (R60). A
+program keeps its compiled plans the same way. Two threads that ask
+together may both compute a result or a plan; the first one kept is the
+one every later caller gets, and either is equivalent to the other. A
+database keeps every result it completes for its lifetime, so a caller
+that checks one database under many limits values keeps that many. A model
+puts a relation's rows in order when they are first read, and keeps
+them. Nothing is promised about Ractors.
 
 An error raised while a program is built or a database is checked leaves
 no partial object; a `LimitError` from a runaway guard is such an error.
