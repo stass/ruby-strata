@@ -161,11 +161,14 @@ class TestStrataEval < Minitest::Test
     end
   end
 
-  def test_the_generator_makes_recursive_negating_and_folding_programs
-    text = seeds.flat_map { statements(_1) }.join("\n")
+  def test_the_generator_makes_recursive_negating_folding_dividing_and_typed_programs
+    text = Array.new(200) { statements(SEED + _1) }.flatten.join("\n")
     assert_match(/^p0\(a: x, b: y\) if .*p0\(/, text)
     assert_match(/not /, text)
-    assert_match(/ = (count|sum|max)/, text)
+    %w[count sum(w) min(w) max(w)].each { assert_includes text, "n = #{_1} {" }
+    assert_match(/ (\/|mod) \(\w - \d\)/, text)
+    assert_match(/^relation p\d\(a: (e|p)\d, /, text)
+    assert_match(/ (some|one) per a\.$/, text)
   end
 
   def test_a_row_class_answers_relation_with_its_declaration

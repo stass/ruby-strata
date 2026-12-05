@@ -12,15 +12,6 @@ sections 12, 13 and 14 are sections 10, 11 and 12 here.
 
 ## Bugs and debts
 
-* [Medium] **The edit-equals-rebuild property's programs are narrow.**
-  The generator writes no domain columns, no division that can fail, no
-  `some` or `one` clauses and checks under no small limits, so the
-  property would not see a reused node whose evaluation came to touch
-  state outside what a check result keeps (docs/design.md section 6.2).
-  Extend the generator, or add a property comparing edited and fresh
-  checks under random small limits, LimitError message and location
-  included. Component: `test/program_generator.rb`,
-  `test/test_strata_edit.rb`.
 * [Low] **Reused rows are copied.** A check copies each reused node's
   rows into new tables; on a 2,000-fact, 65-rule program a check reusing
   every node takes about 10 ms of the 16 ms an edit and its check take.
