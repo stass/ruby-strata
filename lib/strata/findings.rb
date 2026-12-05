@@ -7,10 +7,11 @@ require_relative "syntax"
 require_relative "declarations"
 
 module Strata
-  # The evaluation limits of R60, given to Database#check.
-  Limits = Data.define(:cells, :steps) do
-    def initialize(cells: 2_097_152, steps: 100_000_000)
-      raise ArgumentError, "limits are positive Integers" unless [cells, steps].all? { _1.is_a?(Integer) && _1.positive? }
+  # The runaway guards of R60, given to Database#check: how many rows the
+  # rules may derive and how many steps the check may take.
+  Limits = Data.define(:rows, :steps) do
+    def initialize(rows: 2_097_152, steps: 100_000_000)
+      raise ArgumentError, "limits are positive Integers" unless [rows, steps].all? { _1.is_a?(Integer) && _1.positive? }
 
       super
     end

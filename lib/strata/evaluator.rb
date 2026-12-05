@@ -13,15 +13,14 @@ module Strata
   # stored, then the nodes run in the program's order, each to its fixed
   # point and then checked against its declarations, then the
   # constraints. call returns the report and the tables. An evaluator is
-  # used once; it raises only LimitError (R60). Every finding and every
-  # violation found costs a cell, so the findings too are bounded.
+  # used once; it raises only LimitError (R60).
   #
   # store is the table class, a seam for tests that replace it.
   class Evaluator
     def initialize(program, stated, limits:, store: Table)
       @program = program
       @budget = Budget.new(limits)
-      @tables = program.relations.transform_values { store.new(_1, @budget) }
+      @tables = program.relations.transform_values { store.new(_1) }
       @stated = stated
       @findings = []
       @unclean = {}
@@ -65,7 +64,6 @@ module Strata
         @unclean[row.relation] = true
       else
         @stated_at[key] = row.at
-        @budget.row(values)
         @tables.fetch(row.relation).add(values)
       end
     end
@@ -116,8 +114,9 @@ module Strata
     # delta, the old rows of m1 to mi-1 and all rows of the rest, so each
     # derivation is made exactly once, in the round after its newest row
     # arrived. A variant whose delta or one of whose old views is empty
-    # derives nothing and is not run. What a round derives is inserted
-    # after it, so every view of a round is fixed while it runs.
+    # derives nothing and is not run; a variant is compiled the first time
+    # it runs. What a round derives is inserted after it, so every view of
+    # a round is fixed while it runs.
     def fixpoint(rules, own)
       exits, recursive = rules.partition { |checked, _| member_atoms(checked, own).empty? }
       exits.each { |checked, index| rule_chain(checked, index).() }
@@ -135,8 +134,9 @@ module Strata
       end
     end
 
-    # One variant: its chain, the table it reads the delta of and the
-    # tables it reads the old rows of.
+    # One variant: a lambda running its chain (compiled on the first run),
+    # the table it reads the delta of and the tables it reads the old rows
+    # of.
     Variant = Data.define(:run, :reads_delta, :reads_old) do
       def due? = reads_delta.delta_start < reads_delta.size && reads_old.all? { _1.delta_start.positive? }
     end
@@ -150,10 +150,17 @@ module Strata
       members.each_with_index.map do |delta, position|
         olds = members.take(position)
         views = { delta => :delta, **olds.to_h { [_1, :old] } }
-        Variant.new(run: rule_chain(checked, index, views:, first: delta),
+        Variant.new(run: lazily { rule_chain(checked, index, views:, first: delta) },
                     reads_delta: @tables.fetch(atoms[delta].relation),
                     reads_old: olds.map { @tables.fetch(atoms[_1].relation) })
       end
+    end
+
+    # A lambda that compiles a chain on its first call and runs it on
+    # every call.
+    def lazily(&compile)
+      chain = nil
+      -> { (chain ||= compile.()).() }
     end
 
     # A lambda running one rule (or variant), gathering what it derives;
@@ -165,7 +172,7 @@ module Strata
       relation = @program[head.relation]
       table = @tables.fetch(head.relation)
       expressions = relation.column_names.map do |column|
-        Expressions.compile(head.args.find { _1.column == column }.value, plan.slot_reader, @budget)
+        Expressions.compile(head.args.find { _1.column == column }.value, plan.slot_reader)
       end
       leaf = lambda do |b, failed|
         plan.fail(failed) if failed
@@ -179,16 +186,15 @@ module Strata
     end
 
     # A derived row: the first rule in statement order deriving it locates
-    # it (R51); a new one is counted and kept until the round ends. Hashing
-    # the row costs steps by its strings' size (R60).
+    # it (R51); a new one counts toward the rows limit (R60), charged to
+    # the rule at index, and is kept until the round ends.
     def derived(table, values, index)
-      @budget.hashing(values)
       origin = @origin[table.relation.name]
       known = origin[values]
       origin[values] = index if known.nil? || index < known
       return if table.include?(values) || @pending[table].key?(values)
 
-      @budget.row(values)
+      @budget.row(@program.rules.fetch(index).statement)
       @pending[table][values] = true
     end
 
@@ -268,7 +274,6 @@ module Strata
 
     # R47, R48: one Violation for each distinct combination of the
     # constraint's variables, with the least combination of rows giving it.
-    # Each combination found costs a cell, and hashing it steps (R60).
     def constraint(checked)
       forbid = checked.statement
       if Evaluator.relations_of(forbid.body).any? { @unclean.key?(_1) }
@@ -284,9 +289,7 @@ module Strata
         plan.fail(failed) if failed
         values = slots.map { b[_1] }
         rows = row_slots.map { b[_1] }
-        @budget.hashing(values)
         known = found[values]
-        @budget.cells(1 + ((values.size + rows.size) / COMBINATION_CELL)) if known.nil?
         found[values] = rows if known.nil? || (rows_key(rows) <=> rows_key(known)).negative?
       end
       failure = catch(Plan::FAIL) do
@@ -298,10 +301,6 @@ module Strata
       bases = names.to_h { [_1, binding_base(forbid, _1)] }.freeze
       found.each { |values, rows| violation(forbid, names, values, rows, bases) }
     end
-
-    # A kept combination costs one cell for every COMBINATION_CELL values
-    # and rows it holds, so a wide constraint is bounded like a wide row.
-    COMBINATION_CELL = 16
 
     def rows_key(rows) = rows.map { Order.row_key(_1) }
 
@@ -331,10 +330,9 @@ module Strata
     end
 
     # Findings, sorted by R52: location (source, line, column), kind, then
-    # the kind's own order. Each costs a cell, and one more for each row it
-    # builds; its lists and hashes are frozen, as the finding is.
+    # the kind's own order. Its lists and hashes are frozen, as the
+    # finding is.
     def report(kind, at:, order: [], **members)
-      @budget.cells(1 + members.fetch(:rows, []).size)
       frozen = members.transform_values { _1.is_a?(Array) || _1.is_a?(Hash) ? _1.freeze : _1 }
       @findings << [[at.source, at.line, at.column, FINDING_KINDS.index(kind), order], kind.new(location: at, **frozen)]
     end

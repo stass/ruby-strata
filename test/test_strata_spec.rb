@@ -69,7 +69,7 @@ module StrataSpecShape
   end
 
   def limits(value)
-    problem(value.is_a?(Hash) && (value.keys - %i[cells steps]).empty? &&
+    problem(value.is_a?(Hash) && (value.keys - %i[rows steps]).empty? &&
               value.values.all? { _1.is_a?(Integer) && _1.positive? },
             "bad limits #{value.inspect}")
   end
@@ -314,7 +314,7 @@ class TestStrataSpec < Minitest::Test
       { expect: { error: :Rejected, stage: :program } },
       { expect: { rows: {} }, query: { text: "a()", bindings: {} } },
       { expect: { rows: {} }, edits: [[:with]] },
-      { expect: { rows: {} }, limits: { cells: 0 } },
+      { expect: { rows: {} }, limits: { rows: 0 } },
       { expect: [] }
     ].each do |fields|
       refute_empty StrataSpecShape.problems(StrataSpec::Case.new(**base, **fields)), fields.inspect

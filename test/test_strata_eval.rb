@@ -103,6 +103,18 @@ class StrataDroppedDeltaEvaluator < Strata::Evaluator
   def variants(...) = super.then { _1.size > 1 ? _1[0..-2] : _1 }
 end
 
+# An evaluator that counts the semi-naive variants it compiles.
+class StrataCompileCountingEvaluator < Strata::Evaluator
+  def variants_compiled = @variants_compiled || 0
+
+  private
+
+  def rule_chain(checked, index, views: {}, first: nil)
+    @variants_compiled = variants_compiled + 1 if first
+    super
+  end
+end
+
 # A table that answers every lookup by scanning its rows.
 class StrataScanTable < Strata::Table
   def lookup(positions, key) = rows.each_index.select { rows[_1].values_at(*positions) == key }
@@ -221,45 +233,46 @@ class TestStrataEval < Minitest::Test
     assert_equal 1, program[:a].row.new(x: 1).x
   end
 
-  def test_the_step_limit_stops_a_cross_product
-    rows = (1..40).map { "e(a: #{_1})." }.join("\n")
-    program = Strata.program(text: "relation e(a: integer).\nrelation p(a: integer, b: integer).\n#{rows}\np(a:, b:) if e(a:), e(a: b), a < 0.\n")
-    assert_raises(Strata::LimitError) { program.database.check(limits: Strata::Limits.new(steps: 1000)) }
-  end
-
   def limited(text, **limits) = Strata.program(text:).database.check(limits: Strata::Limits.new(**limits))
 
-  def test_violations_count_toward_the_cell_limit
+  def test_the_step_limit_stops_a_cross_product_at_its_rule
+    rows = (1..40).map { "e(a: #{_1})." }.join("\n")
+    text = "relation e(a: integer).\nrelation p(a: integer, b: integer).\n#{rows}\n" \
+           "p(a:, b:) if e(a:), e(a: b), a < 0.\n"
+    assert_empty limited(text).findings
+    error = assert_raises(Strata::LimitError) { limited(text, steps: 1000) }
+    assert_equal "(text):43:1: a rule of p runs past the check's limit of 1000 steps", error.message
+  end
+
+  def test_the_step_limit_names_a_runaway_constraint
+    rows = (1..40).map { "e(a: #{_1})." }.join("\n")
+    text = "relation e(a: integer).\n#{rows}\nforbid pair if e(a: x), e(a: y), x > y + 100.\n"
+    assert_empty limited(text).findings
+    error = assert_raises(Strata::LimitError) { limited(text, steps: 1000) }
+    assert_equal "(text):42:1: constraint pair runs past the check's limit of 1000 steps", error.message
+  end
+
+  def test_the_rows_limit_stops_a_runaway_rule_at_its_rule
+    text = "relation n(a: integer).\nn(a: 0).\nn(a: b) if n(a:), b = a + 1.\n"
+    error = assert_raises(Strata::LimitError) { limited(text, rows: 5000) }
+    assert_equal "(text):3:1: a rule of n runs past the check's limit of 5000 derived rows", error.message
+  end
+
+  def test_stated_rows_and_findings_do_not_count_toward_the_rows_limit
     rows = (1..100).map { "e(a: #{_1})." }.join("\n")
     text = "relation e(a: integer).\n#{rows}\nforbid pair if e(a: x), e(a: y).\n"
-    assert_equal 10_000, limited(text).findings.size
-    assert_raises(Strata::LimitError) { limited(text, cells: 5000) }
+    assert_equal 10_000, limited(text, rows: 1).findings.size
   end
 
-  def test_hashing_long_strings_counts_steps
-    rows = (1..20).map { "e(s: \"#{_1.to_s * 30_000}\")." }.join("\n")
-    text = "relation e(s: string).\nrelation p(s: string, t: string).\n#{rows}\np(s:, t:) if e(s:), e(s: t).\n"
-    assert_empty limited(text).findings
-    assert_raises(Strata::LimitError) { limited(text, steps: 20_000) }
-  end
-
-  def test_building_an_index_of_long_strings_counts_steps
-    rows = (1..100).map { "r(s: \"#{_1}#{'a' * 30_000}\", t: 1)." }.join("\n")
-    text = "relation r(s: string, t: integer).\nrelation b(x: integer).\n#{rows}\nb(x: 1) if not r(s: \"absent\").\n"
-    assert_empty limited(text).findings
-    assert_raises(Strata::LimitError) { limited(text, steps: 1000) }
-  end
-
-  def test_a_substring_search_counts_the_product_of_its_lengths
-    rows = (1..4).map { "e(s: \"#{'a' * 3999}#{_1}\")." }.join("\n")
-    text = "relation e(s: string).\nrelation p(n: integer).\n#{rows}\np(n:) if e(s:), e(s: t), n = index(s, t).\n"
-    assert_empty limited(text).findings
-    assert_raises(Strata::LimitError) { limited(text, steps: 30_000) }
-  end
-
-  def test_the_cell_limit_stops_a_runaway_rule
-    program = Strata.program(text: "relation n(a: integer).\nn(a: 0).\nn(a: b) if n(a:), b = a + 1.\n")
-    assert_raises(Strata::LimitError) { program.database.check(limits: Strata::Limits.new(cells: 5000)) }
+  # Of the four semi-naive variants of the node {r, s}, only the one
+  # reading the delta of r has work: s never holds a row.
+  def test_a_variant_is_compiled_only_when_it_has_work
+    text = "relation r(a: integer).\nrelation s(a: integer).\nr(a: 0).\n" \
+           "r(a:) if r(a:), s(a:).\ns(a:) if s(a:), r(a:).\n"
+    database = Strata.program(text:).database
+    evaluator = StrataCompileCountingEvaluator.new(database.program, database.stated, limits: Strata::Limits.new)
+    evaluator.call
+    assert_equal 1, evaluator.variants_compiled
   end
 
   def test_a_long_recursive_chain_runs_without_deep_ruby_recursion

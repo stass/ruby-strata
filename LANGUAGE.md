@@ -464,14 +464,17 @@ raises `ProgramError`.
 
 **R46. What order changes.** The rows of every relation, the set of
 findings taken without their order, and the class of error a program
-raises (a check's `LimitError` aside, R60) do not depend on the order of its statements, of the literals of
-a body, of the columns written in an atom or a fact, or of the clauses
-of a declaration. The text order fixes only: locations (R51); the
-statement order of R22; the order of a violation's `bindings` and the
-choice and order of its `rows` (R48); the key order of a `Duplicate`
-(R16); the order of the findings list (R52); which failing binding a
-`Failure` reports (R40); the base a violation's binding prints in
-(R61); and the order of a query answer's members (R58).
+raises (a check's `LimitError` aside) do not depend on the order of its
+statements, of the literals of a body, of the columns written in an atom
+or a fact, or of the clauses of a declaration. The text order fixes
+only: locations (R51); the statement order of R22; the order of a
+violation's `bindings` and the choice and order of its `rows` (R48); the
+key order of a `Duplicate` (R16); the order of the findings list (R52);
+which failing binding a `Failure` reports (R40); the base a violation's
+binding prints in (R61); the order of a query answer's members (R58);
+and whether a check crosses a limit of R60 and which rule or constraint
+its `LimitError` names. These depend on the order deterministically: the
+same program and data give the same outcome on every run.
 
 When building meets several errors, the one raised is of the first
 stage that has one: reading the sources (`SourceError`, R1); parsing
@@ -600,37 +603,42 @@ answer for a failing binding.
 holds at most 256 literals, a declaration at most 256 columns, and an
 expression has depth at most 32
 (R33); more raises `LimitError` while the program or the query is built.
-The source size limit is R1 and the string size limit R8.
+The source size limit is R1 and the string size limit R8. These are
+structural limits that keep Ruby itself working: a row class is
+`Data.define` over its relation's columns, and the engine compiles
+bodies and expressions with Ruby recursion no deeper than they nest.
 
-**R60. Evaluation limits.** `db.check(limits:)` takes `cells:` and
+**R60. Evaluation limits.** `db.check(limits:)` takes `rows:` and
 `steps:`, by default 2,097,152 and 100,000,000. These defaults are
 provisional until the first user's experiment E1 (docs/design.md
-section 1) measures its tables, and stay as they are if it cannot. A check whose count crosses either limit raises
-`LimitError` and returns no report.
+section 1) measures its tables, and stay as they are if it cannot. The
+limits are runaway guards: they stop a mistaken program, such as a rule
+making a cross product or a recursion that keeps growing, and name what
+ran away. They do not bound the time or memory a program or its data
+may take; Strata does not defend against adversarial programs or data,
+which run under operating-system limits (docs/design.md section 8).
 
-* A stored row, stated or derived, counts one cell, and one more for
-  every full 1,024 bytes of the string values it holds; every index key
-  counts one more.
+* Each row a rule derives that its relation does not hold yet counts
+  one toward `rows:`. Stated rows and findings do not count.
 * A step is one candidate row an atom examines. Only the columns an atom
   binds to constants or to variables already bound narrow its
   candidates; comparisons and negations test each candidate. So a body
-  counts at least one step for each combination of rows of its
-  positive atoms that agree on their shared variables and constants,
-  whether or not its other literals hold.
-* A text function counts one more step for every full 64 bytes of its
-  string arguments and result, and `index(s, t)` also counts the product
-  of the two arguments' lengths in bytes divided by 4,096, since a
-  substring search can take that long.
-* Every finding, every distinct combination of a constraint's variables
-  and every fold kept for a combination of shared values (R42) counts
-  one cell.
-* Looking up values and deriving a row count one more step for every
-  full 1,024 bytes of the string values hashed.
+  counts at least one step for each combination of rows of its positive
+  atoms outside braces that agree on their shared variables and
+  constants, whether or not its other literals hold. The atoms inside an
+  aggregate's braces count their candidates at least once for each
+  distinct combination of the shared variables' values (R43). Nothing
+  else counts a step.
 
-How many cells indexes take is the engine's; a test may rely only on the
-lower bounds above. Whether a check crosses a limit may depend on the
-order of statements and literals, since the order of a join and which
-failing binding is met first do; the lower bounds do not.
+A check whose count crosses either limit raises `LimitError` and returns
+no report. When the rows limit is crossed, the error is located (R51)
+at the rule that derived the row that crossed it; when the step limit
+is crossed, at the rule or constraint whose atom examined the candidate
+that crossed it. The message names that rule's relation or that
+constraint's label. Whether a check crosses a limit, and which rule or
+constraint it names, may depend on the order of statements and literals
+(R46), since the order of a join and of a node's rules do; a test relies
+only on the counts above as lower bounds.
 
 ## 15. Printing
 
@@ -776,8 +784,9 @@ so the owner can check each one.
     variable fills; `Strata.dump` orders relations by name (R61).
 22. Steps count every candidate row an atom examines, and only an atom's
     bound columns may narrow the candidates (R60), so a join that keeps
-    nothing still crosses the step limit; strings count toward cells by
-    size and text functions toward steps by size. Tests rely only on the
+    nothing still crosses the step limit. The limits of R60 detect a
+    runaway rule; they are not resource accounting, so a long string, a
+    finding or an index costs nothing of its own. Tests rely only on the
     stated lower bounds. `shl` checks its count before shifting (R35).
 23. A query's failing bindings give no answer rather than raising (R58);
     a query has no report to put a `Failure` in.

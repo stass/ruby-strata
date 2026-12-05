@@ -53,20 +53,19 @@ base its column's interval is written in.
 
 ## Status
 
-Parts 1 to 3 are built: the language reference with its hand-written
-spec cases, the front end (source to a checked, stratified program) and
-the evaluator (semi-naive, per stratum, with findings). Next the
-evaluator is simplified to the threat model below, and then comes part
-4, the Ruby interface (edits that return new databases, row access by
-key, queries, `Strata.dump`); see [TODO.md](TODO.md). The interface is
-not stable before part 4 lands.
+Strata has the language reference with its hand-written spec cases,
+the front end (source to a checked, stratified program) and the
+evaluator (semi-naive, per stratum, with findings). The rest of the Ruby
+interface (edits that return new databases, row access by key, queries,
+`Strata.dump`) is open work in [TODO.md](TODO.md), and the interface is
+not stable until it exists.
 
 Strata does not defend against hostile programs or data. Its evaluation
-limits are runaway guards that catch a wrong rule, and its structural
-limits keep Ruby itself safe; bounding resources against adversarial
-input is a non-goal, so run untrusted input under operating-system
-limits. The reference and the design are being brought in line with
-this model (TODO.md).
+limits, a cap on derived rows and a step count, are runaway guards that
+stop a wrong rule with an error naming it, and its structural limits
+keep Ruby itself safe; bounding resources against adversarial input is
+a non-goal, so run untrusted input under operating-system limits
+(LANGUAGE.md R60, docs/design.md section 7.4).
 
 ## Development
 

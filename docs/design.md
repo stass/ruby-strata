@@ -73,11 +73,18 @@ Goals:
    findings; a finding is a value.
 2. The language fits in one reference document, and every rule of that
    document has a test.
-3. Tables are untrusted input (section 7.4): every run is bounded, and no
-   text in a table is ever evaluated as Ruby.
+3. A mistake fails loudly and safely (section 7.4): a runaway rule stops
+   with an error naming it, no input overflows Ruby's stack, and no text
+   in a table is ever evaluated as Ruby.
 
 Non-goals:
 
+* **Bounding resources against adversarial programs or data.** Rules and
+  facts are their users' own reviewed files, and someone able to commit
+  a hostile `.dl` file could as easily commit hostile Ruby, so resource
+  accounting inside the engine buys no protection. The limits of section
+  7.4 detect mistakes; untrusted input runs under operating-system
+  limits.
 * **Compatibility with awklog or any other Datalog.** Strata keeps what
   serves the tables (stratified negation, typed declarations with `one`,
   `lone` and `some per`, labelled constraints, aggregates, exact
@@ -549,16 +556,17 @@ once. The lexer and parser are hand-written (recursive descent over
   positions, and a rule with k atoms over its own node runs as k
   variants (variant i reads atom i's new rows, the older rows of the
   atoms before it and all rows of those after it), so each derivation is
-  made exactly once; a round's rows are inserted after it. This is the
-  fixed point of relic's evaluation design (`~/relic`,
-  `specs/design-eval.md`).
+  made exactly once; a round's rows are inserted after it. A variant is
+  compiled the first time it has work, so one whose views stay empty
+  costs nothing. This is the fixed point of relic's evaluation design
+  (`~/relic`, `specs/design-eval.md`).
 
 ### 7.3 Expected performance (provisional)
 
 A probe on the development machine (Ruby 4.0.7, no JIT) takes about
 2 microseconds to store a row with one index entry and probe it, and
 0.7 microseconds to build a row `Data`. By the work of section 1
-(`cadr`: 17,760 cells and 68,329 steps) the largest table should
+(`cadr`: 3,380 derived rows and 68,329 steps) the largest table should
 evaluate in 0.1 s to 0.2 s and its 3,100 lines parse in a similar time.
 
 | | awklog arrangement | Strata, expected |
@@ -571,28 +579,40 @@ evaluate in 0.1 s to 0.2 s and its 3,100 lines parse in a similar time.
 The first user's experiment E1 measures these (section 1); if its loads
 are slower than awklog's, it keeps awklog. Nothing in the design depends on a cache on disk.
 
-### 7.4 Limits and untrusted input
+### 7.4 Limits and the threat model
 
-Tables are untrusted. The engine's guards:
+Strata does not defend against hostile programs or hostile data
+(section 2). Its guards catch mistakes and keep Ruby itself working:
 
 * **No evaluation of table text.** Sources are read as bytes, at most one
   past the size limit,
   checked to be UTF-8 without NUL, and parsed by the engine's own parser.
   There is no include directive, so a source cannot name a file, and
   no function takes a pattern.
-* **Bounded parsing.** A source is at most 16 MB, an expression nests at
-  most 32 levels, a body holds at most 256 literals and a declaration at
-  most 256 columns, so neither the parser, a join nor a row class can
-  exhaust the Ruby stack.
-* **Bounded evaluation.** `db.check(limits:)` takes a `Strata::Limits`
-  (`cells:`, `steps:`). The defaults are 2,097,152 cells and 100,000,000
-  steps (**provisional**; the largest table uses 17,760 and 68,329). A
-  rule that makes a new value every round crosses the cell limit; a join
-  that stores nothing crosses the step limit. Either raises `LimitError`.
+* **Structural limits.** A source is at most 16 MB, an expression nests
+  at most 32 levels, a body holds at most 256 literals and a declaration
+  at most 256 columns, so neither the parser, a join nor a row class can
+  exhaust the Ruby stack. Nothing recurses in Ruby in proportion to the
+  data: a node's fixed point is a loop over rounds.
+* **Runaway guards.** `db.check(limits:)` takes a `Strata::Limits`
+  (`rows:`, `steps:`): how many rows the rules may derive and how many
+  candidate rows the atoms may examine. The defaults are 2,097,152 rows
+  and 100,000,000 steps (**provisional**; the largest table derives
+  3,380 rows in 68,329 steps). A rule that makes a new value every round
+  crosses the rows limit; a join that keeps nothing crosses the step
+  limit. Either raises `LimitError` at the rule or constraint that was
+  running, naming it. The guards are not accounting: stated rows,
+  findings, indexes, aggregate memos and string sizes cost nothing, and
+  whether a guard trips, and which rule it names, may depend on the
+  order of statements and literals (deterministically, run to run). The
+  model and the findings never depend on that order.
 * **Bounded values.** Every arithmetic result is checked against the
   integer range, and a computed string is at most 65,536 bytes.
 * **Safe reports.** `to_s` of findings and errors is printable ASCII
   (section 5.5).
+
+A caller that checks input it does not trust runs the check under
+operating-system limits on memory and time.
 
 ## 8. Concurrency and failure
 
@@ -604,8 +624,12 @@ two threads that ask together may both compute it, and the results are
 equal. Nothing is promised about Ractors.
 
 An error raised while a program is built or a database is checked leaves
-no partial object. The engine writes no files, starts no processes and
-reads no environment variables.
+no partial object; a `LimitError` from a runaway guard is such an error.
+The engine does not bound the memory or time a program or its data take
+beyond those guards (section 7.4), so a check of untrusted input runs
+under operating-system limits, and running out of memory fails as Ruby
+does. The engine writes no files, starts no processes and reads no
+environment variables.
 
 ## 9. Tests
 
@@ -624,7 +648,7 @@ can fail.
 | edit equals rebuild | for random edits, `db.with(r).check` equals the check of a database built from scratch with the same rows | a test-only graph that hides one dependency edge must be caught |
 | round trip | `parse(print(tree)) == tree`; `parse(dump(rows)) == rows` | a printer that drops a column must be caught |
 | typing | a program that passes the type check never fails on a value's type | a seeded ill-typed comparison must be refused when the program is built |
-| limits and hostile input | mutated sources raise only `Strata::Error`, and every run ends within its limits | a runaway rule and a cross product must each raise `LimitError` |
+| limits and malformed input | mutated sources raise only `Strata::Error`, and every run ends within its limits | a runaway rule and a cross product must each raise `LimitError` naming the rule |
 | generated row classes | a generated member is called | a column named `hash` must be refused |
 | the first user's tables | each table loads, and its loader's model equals the model the awklog arrangement builds; this test belongs to lispm-unkernel's E1 (section 1) | every existing negative case, restated as an edit, draws exactly its finding |
 
@@ -676,5 +700,6 @@ weigh it.
 | An engine bug accepts a bad table or returns wrong rows | medium at first | Hand-written spec expectations; the properties of section 9; model equality with an independent engine at each of the first user's table switches, and that user's standing guards (its profile-datalog.md section 7). |
 | The engine is slower than estimated | low | E1 measures before anything is adopted; the work per table is small and measured. |
 | The first user's rewrite of its 2,500 lines of rules changes what a check means (section 1) | medium | In the change that ports a table, every constraint's negative case must draw exactly its finding and the loader's model must be equal. |
-| A hostile table exhausts memory or time in the build process | low | Finite defaults for cells, steps, source size, nesting and value size; no evaluation of table text. |
+| A mistaken rule runs away: a cross product, or a recursion that keeps growing | medium | The rows and steps guards stop it with a `LimitError` naming the rule (section 7.4). |
+| A hostile table exhausts memory or time in the build process | low: tables are their users' own reviewed files | Out of scope (section 2): untrusted input runs under operating-system limits. The structural limits keep Ruby itself safe and no table text is evaluated. |
 | A later Ruby adds a public method that a column is named after | low | The refusal is at the declaration and loud; the fix is a renamed column. |

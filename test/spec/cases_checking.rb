@@ -533,38 +533,49 @@ module StrataSpec
       expect: { error: :ParseError, stage: :program }
     ),
     Case.new(
-      rule: :R60, title: "more stored rows than the cell limit is a limit error",
-      rules: "relation edge(from: integer, to: integer).\n" \
-             "relation path(from: integer, to: integer).\n" \
-             "#{(1..20).map { "edge(from: #{_1 - 1}, to: #{_1}).\n" }.join}" \
-             "path(from:, to:) if edge(from:, to:).\n" \
-             "path(from:, to:) if path(from:, to: mid), edge(from: mid, to:).\n",
-      limits: { cells: 100 },
-      expect: { error: :LimitError, stage: :check }
+      rule: :R60, title: "a rule deriving more rows than the rows limit is a limit error at the rule",
+      rules: "relation n(a: integer).\nn(a: 0).\nn(a: b) if n(a:), b = a + 1.\n",
+      limits: { rows: 100 },
+      expect: { error: :LimitError, stage: :check, at: [3, 1] }
     ),
     Case.new(
-      rule: :R60, title: "more satisfying bindings than the step limit is a limit error",
+      rule: :R60, title: "stated rows do not count toward the rows limit",
+      rules: "relation a(x: integer).\n#{(1..5).map { "a(x: #{_1}).\n" }.join}",
+      limits: { rows: 1 },
+      expect: { rows: { a: (1..5).map { { x: _1 } } } }
+    ),
+    Case.new(
+      rule: :R60, title: "more satisfying bindings than the step limit is a limit error at the constraint",
       rules: "relation a(x: integer).\nrelation b(y: integer).\n" \
              "#{(1..40).map { "a(x: #{_1}).\nb(y: #{_1}).\n" }.join}" \
              "forbid pair if a(x:), b(y:).\n",
       limits: { steps: 1000 },
-      expect: { error: :LimitError, stage: :check }
+      expect: { error: :LimitError, stage: :check, at: [83, 1] }
     ),
-
     Case.new(
       rule: :R60, title: "a join that keeps nothing still counts its candidate rows",
       rules: "relation a(x: integer).\nrelation b(y: integer).\n" \
              "#{(1..40).map { "a(x: #{_1}).\nb(y: #{_1}).\n" }.join}" \
              "forbid far if a(x:), b(y:), y > x + 1000.\n",
       limits: { steps: 1000 },
-      expect: { error: :LimitError, stage: :check }
+      expect: { error: :LimitError, stage: :check, at: [83, 1] }
     ),
     Case.new(
-      rule: :R60, title: "long strings count toward the cell limit by size",
-      rules: "relation t(id: integer, s: string).\n" \
-             "#{(1..10).map { "t(id: #{_1}, s: \"#{'y' * 60_000}\").\n" }.join}",
-      limits: { cells: 100 },
-      expect: { error: :LimitError, stage: :check }
+      rule: :R60, title: "a rule joining more candidate rows than the step limit is a limit error at the rule",
+      rules: "relation a(x: integer).\nrelation p(x: integer, y: integer).\n" \
+             "#{(1..40).map { "a(x: #{_1}).\n" }.join}" \
+             "p(x:, y:) if a(x:), a(x: y).\n",
+      limits: { steps: 1000 },
+      expect: { error: :LimitError, stage: :check, at: [43, 1] }
+    ),
+
+    Case.new(
+      rule: :R60, title: "an aggregate's braces count their candidates once per combination of shared values",
+      rules: "relation a(x: integer).\nrelation c(z: integer).\n" \
+             "#{(1..40).map { "a(x: #{_1}).\nc(z: #{_1}).\n" }.join}" \
+             "forbid wide if a(x:), n = count { c(z:), z > x }, n > 100.\n",
+      limits: { steps: 1000 },
+      expect: { error: :LimitError, stage: :check, at: [83, 1] }
     ),
     Case.new(
       rule: :R61, title: "dump writes each integer in its interval's base",

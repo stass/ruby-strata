@@ -16,7 +16,7 @@
 #   edits:   applied in order to the database before checking:
 #              [:with, row, ...], [:without, row, ...], [:replace, old, new]
 #   query:   { text: String, bindings: Hash } run on the model, or nil
-#   limits:  { cells: Integer, steps: Integer } given to the check
+#   limits:  { rows: Integer, steps: Integer } given to the check
 #   expect:  exactly one outcome, with its optional extras:
 #              rows:     { relation => [row hash, ...] }  check! succeeds
 #                        and these relations hold exactly these rows, in

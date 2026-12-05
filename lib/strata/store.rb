@@ -3,39 +3,43 @@
 # frozen_string_literal: true
 
 require_relative "errors"
+require_relative "syntax"
 
 module Strata
-  # The counters of one check against its Limits (R60). Every stored row
-  # and index key spends cells, every candidate row an atom examines and
-  # every 64 bytes a text function reads or writes spends a step; crossing
-  # either limit raises LimitError, which ends the check.
+  # The runaway guards of one check (R60): a count of the rows rules
+  # derive and one of the candidate rows atoms examine (steps), each held
+  # to its limit in Limits. They detect a mistaken rule, such as a cross
+  # product or a recursion that keeps growing, and are not accounting:
+  # crossing either limit raises LimitError at the rule or constraint
+  # being run, which ends the check.
   class Budget
-    STRING_CELL = 1024
-
     def initialize(limits)
       @limits = limits
-      @cells = 0
+      @rows = 0
       @steps = 0
     end
 
-    def step(count = 1)
-      @steps += count
-      raise LimitError, "the check takes more than #{@limits.steps} steps" if @steps > @limits.steps
+    # A candidate row an atom of statement's body examines.
+    def step(statement)
+      @steps += 1
+      crossed(statement, "#{@limits.steps} steps") if @steps > @limits.steps
     end
 
-    def cells(count)
-      @cells += count
-      raise LimitError, "the check stores more than #{@limits.cells} cells" if @cells > @limits.cells
+    # A new row statement, a rule, derives.
+    def row(statement)
+      @rows += 1
+      crossed(statement, "#{@limits.rows} derived rows") if @rows > @limits.rows
     end
 
-    # Hashing values (a lookup key, a derived row): Ruby hashes a string
-    # anew each time, so one step more for every full 1,024 bytes of the
-    # strings among them.
-    def hashing(values) = step(values.sum { _1.is_a?(String) ? _1.bytesize : 0 } / STRING_CELL)
+    private
 
-    # A stored row: one cell, and one more for every full 1,024 bytes of
-    # the string values it holds.
-    def row(values) = cells(1 + (values.sum { _1.is_a?(String) ? _1.bytesize : 0 } / STRING_CELL))
+    def crossed(statement, limit)
+      name, at = case statement
+                 in Syntax::Rule[head:] then ["a rule of #{head.relation}", head.at]
+                 in Syntax::Forbid[label:, at:] then ["constraint #{label}", at]
+                 end
+      raise LimitError.new("#{name} runs past the check's limit of #{limit}", at:)
+    end
   end
 
   # One relation's rows during a check: an append-only list, so a row's
@@ -57,9 +61,8 @@ module Strata
     attr_reader :relation, :rows
     attr_accessor :delta_start
 
-    def initialize(relation, budget)
+    def initialize(relation)
       @relation = relation
-      @budget = budget
       @rows = []
       @ids = {}
       @indexes = {}
@@ -70,8 +73,7 @@ module Strata
     def include?(values) = @ids.key?(values)
     def id(values) = @ids[values]
 
-    # Adds a row the caller has counted (Budget#row); false when it is
-    # already held.
+    # Adds a row; false when it is already held.
     def add(values)
       return false if @ids.key?(values)
 
@@ -102,13 +104,7 @@ module Strata
     end
 
     def file(index, positions, values, id)
-      key = values.values_at(*positions)
-      @budget.hashing(key)
-      ids = index[key] ||= begin
-        @budget.cells(1)
-        []
-      end
-      ids << id
+      (index[values.values_at(*positions)] ||= []) << id
     end
   end
 end

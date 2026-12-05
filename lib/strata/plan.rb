@@ -15,13 +15,11 @@ module Strata
   module Expressions
     LIMIT = 2**64
     MAX_STRING = 65_536
-    TEXT = %i[length cat substr index lower upper].freeze
-    TEXT_STEP = 64
 
     module_function
 
     # node's lambda; slot maps a variable's name to its slot.
-    def compile(node, slot, budget)
+    def compile(node, slot)
       case node
       in Syntax::Const[value:]
         constant = value.is_a?(String) ? -value : value
@@ -29,19 +27,19 @@ module Strata
       in Syntax::Var[name:]
         index = slot.(name)
         ->(b) { b[index] }
-      in Syntax::Paren[expression:] then compile(expression, slot, budget)
+      in Syntax::Paren[expression:] then compile(expression, slot)
       in Syntax::Neg[operand:]
-        inner = compile(operand, slot, budget)
+        inner = compile(operand, slot)
         ->(b) { (value = inner.(b)).is_a?(Failed) ? value : -value }
-      in Syntax::Binary[op:, left:, right:] then operation(op, [left, right], slot, budget)
-      in Syntax::Call[function:, args:] then operation(function, args, slot, budget)
+      in Syntax::Binary[op:, left:, right:] then operation(op, [left, right], slot)
+      in Syntax::Call[function:, args:] then operation(function, args, slot)
       end
     end
 
     # A comparison's lambda (R32): true, false or a Failed.
-    def comparison(node, slot, budget)
-      left = compile(node.left, slot, budget)
-      right = compile(node.right, slot, budget)
+    def comparison(node, slot)
+      left = compile(node.left, slot)
+      right = compile(node.right, slot)
       compare = COMPARISONS.fetch(node.op)
       lambda do |b|
         a = left.(b)
@@ -53,29 +51,18 @@ module Strata
       end
     end
 
-    def operation(name, args, slot, budget)
+    def operation(name, args, slot)
       function = FUNCTIONS.fetch(name)
-      operands = args.map { compile(_1, slot, budget) }
-      text = TEXT.include?(name)
+      operands = args.map { compile(_1, slot) }
       lambda do |b|
         values = operands.map { _1.(b) }
         failed = values.find { _1.is_a?(Failed) }
         next failed if failed
 
-        budget.step(SEARCH_COST.fetch(name).(*values)) if SEARCH_COST.key?(name)
         result = function.(*values)
-        budget.step(text_steps(values, result)) if text
         result.nil? ? Failed.new(operation: name, operands: values.freeze) : result
       end
     end
-
-    # R60: one step for every full 64 bytes a text function reads or writes.
-    def text_steps(values, result) =
-      [*values, result].sum { _1.is_a?(String) ? _1.bytesize : 0 } / TEXT_STEP
-
-    # Charged before the call: a substring search can take time in the
-    # product of the two lengths.
-    SEARCH_COST = { index: ->(s, t) { s.bytesize * t.bytesize / (TEXT_STEP * TEXT_STEP) } }.freeze
 
     def fit(value) = (value if value.abs < LIMIT)
 
@@ -168,6 +155,7 @@ module Strata
       @checked = checked
       @tables = tables
       @budget = budget
+      @statement = checked.statement
       body = checked.statement.body
       @slots = checked.types.keys.each_with_index.to_h
       @outer = checked.types.keys.reject { _1.is_a?(Array) }.to_h { [_1, true] }
@@ -197,7 +185,7 @@ module Strata
     def run(chain) = chain.(Array.new(@width), nil)
 
     # Ends the rule's node or the constraint with a Failure (R40).
-    def fail(failed) = throw(FAIL, Thrown.new(failed:, statement: @checked.statement))
+    def fail(failed) = throw(FAIL, Thrown.new(failed:, statement: @statement))
 
     private
 
@@ -278,7 +266,7 @@ module Strata
 
     def test(literal, scope)
       case literal
-      in Syntax::Comparison then Expressions.comparison(literal, ->(name) { slot(key(name, scope)) }, @budget)
+      in Syntax::Comparison then Expressions.comparison(literal, ->(name) { slot(key(name, scope)) })
       in Syntax::Negation[atom:] then negation(atom, scope)
       in Syntax::Aggregate then aggregate_test(literal)
       end
@@ -286,7 +274,7 @@ module Strata
 
     def value(literal)
       case literal
-      in Syntax::Comparison[right:] then Expressions.compile(right, slot_reader, @budget)
+      in Syntax::Comparison[right:] then Expressions.compile(right, slot_reader)
       in Syntax::Aggregate then fold(literal)
       end
     end
@@ -327,7 +315,7 @@ module Strata
     def reader(index) = ->(b) { b[index] }
 
     # A positive atom: each candidate row of its view that its bound
-    # columns select costs a step (R60); a row binds the atom's variables
+    # columns select is a step (R60); a row binds the atom's variables
     # when its repeated columns agree and each value has its variable's
     # base type (a misfit row binds nothing, R20).
     def scan(atom, bound, scope, view, rest, row_slot)
@@ -337,8 +325,9 @@ module Strata
 
       whole = positions.size == table.relation.columns.size
       budget = @budget
+      statement = @statement
       visit = lambda do |b, failed, values|
-        budget.step
+        budget.step(statement)
         next unless repeats.all? { |p, q| values[p] == values[q] }
         next unless binds.all? { |p, _, type| values[p].is_a?(type) }
 
@@ -351,7 +340,6 @@ module Strata
         if positions.empty? then table.each_in(lo, hi) { visit.(b, failed, _1) }
         else
           key = readers.map { _1.(b) }
-          budget.hashing(key)
           if whole
             id = table.id(key)
             visit.(b, failed, table.rows[id]) if id && id >= lo && id < hi
@@ -374,7 +362,6 @@ module Strata
     def negation(atom, scope)
       all_bound = Syntax.variables(atom).to_h { [key(_1, scope), true] }
       table, positions, readers, _, _, never = access(atom, all_bound, scope).deconstruct
-      budget = @budget
       lambda do |b|
         values = readers.map { _1.(b) }
         failed = values.find { _1.is_a?(Failed) }
@@ -382,8 +369,6 @@ module Strata
 
         next true if never
 
-        budget.step
-        budget.hashing(values)
         positions.empty? ? table.size.zero? : table.lookup(positions, values).empty?
       end
     end
@@ -404,7 +389,7 @@ module Strata
 
     # R43: the fold over the braces' solutions under the shared variables'
     # values, computed once for each combination of them: everything the
-    # braces read is complete (R45), so the result is kept, at a cell. A failing
+    # braces read is complete (R45), so the result is kept. A failing
     # inner binding fails the whole fold; min and max over no solutions
     # give EMPTY, which drops the outer binding.
     def fold(aggregate)
@@ -420,16 +405,13 @@ module Strata
       steps = schedule(atoms, literals, scope:, bound: shared.to_h { [_1, true] }, first: nil)
       inner = steps.reverse.reduce(leaf) { |rest, step| compile_step(step, rest, {}) }
       kind = aggregate.kind
-      budget = @budget
       memo = {}
       lambda do |b|
         values = shared_slots.map { b[_1] }
         failed = values.find { _1.is_a?(Failed) }
         next failed if failed
 
-        budget.hashing(values)
         memo.fetch(values) do
-          budget.cells(1)
           b[fold_slot] = Fold.new(kind)
           memo[values] = catch(inner_fail) do
             inner.(b, nil)
