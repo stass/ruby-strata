@@ -799,15 +799,128 @@ network. The random programs come from a generator that prints its seed.
 
 ## 10. Packaging and licence
 
-* **Layout.** A gem: `lib/strata.rb` and `lib/strata/`; the language
-  reference at `LANGUAGE.md`; tests under `test/`, the spec cases in
-  `test/spec/`. A small command, `strata`, checks files and answers a
-  query from the shell, as `awklog -q` does.
+* **Layout.** A gem named `strata-datalog`, since `strata` on
+  rubygems.org is an unrelated gem; the library is still loaded by
+  `require "strata"` and is the module `Strata`. `lib/strata.rb` and
+  `lib/strata/`; the language reference at `LANGUAGE.md`; tests under
+  `test/`, the spec cases in `test/spec/`. A small command, `strata`,
+  checks files and answers a query from the shell, as `awklog -q` does
+  (section 10.1).
 * **Independence.** `lib/` uses the Ruby standard library only; a test
   checks that loading it pulls in nothing else.
 * **Licence.** Project-owned, MIT, with the SPDX header and copyright
   line of CLAUDE.md. It is written from this design and its own
   reference; no awklog source is copied into it.
+
+### 10.1 The `strata` command
+
+```
+strata [options] RULES.dl... [--facts FACTS.dl]...
+  -f, --facts FILE         a facts source (repeatable)
+  -q, --query TEXT         answer a query on the model (repeatable)
+  -b, --bind NAME=VALUE    bind a variable of the query before it (repeatable)
+      --format FORMAT      write answers as text (the default) or tsv
+  -d, --dump RELATION      write a relation's rows as facts (repeatable)
+  -E, --dump-all           write every relation's rows as facts
+      --rows N             the rows limit (R60)
+      --steps N            the steps limit (R60)
+  -h, --help               print this text and exit
+  -V, --version            print the version and exit
+```
+
+The command is `exe/strata`, which only calls `Strata::CLI.run(argv,
+stdout:, stderr:)` (`lib/strata/cli.rb`); `run` returns the exit status,
+so the tests call it in the process; `exe/strata` is the boundary of
+the run (Errors below). It is not loaded by `require "strata"`.
+
+* **Sources.** The operands are rules sources, built into one program in
+  the order given (`Strata.program(files:)`); each `--facts` file is a
+  facts source of the database, in the order given (R2, R23). A rules
+  source cannot be passed as facts by mistake: a facts source holding a
+  declaration or a rule raises `ParseError` (R2).
+* **Arguments.** The options are the ten listed, each spelled whole: no
+  abbreviation, no grouping of short options. One marked repeatable may
+  be given more than once; another option given twice is a usage
+  mistake, so no value given is overridden unseen. `--help` and
+  `--version` are answered once the whole line is read, so an unknown,
+  repeated or malformed option elsewhere on it is still reported; the
+  rules for a run's whole line (a rules source given, options that do
+  not mix) are not applied, since no run follows. A long option takes its
+  value after `=` or as the next argument, a short one as the next
+  argument, whatever that argument is. `--rows` and `--steps` take
+  decimal digits only, `--format` exactly `text` or `tsv`. Options and
+  operands may come in any order; `-`, and any argument not starting
+  with `-`, is a rules source, and so is every argument after `--`, so
+  a file whose name starts with `-` can be named. The arguments are
+  parsed by the command itself from this list, not by a library, so
+  they mean the same on every Ruby. Each is read as bytes: a query or
+  binding value that is not UTF-8 is refused by R1's source checks, and
+  a file name is used as given. The command reads the
+  files it is named and nothing else: no standard input, configuration
+  file or environment variable.
+* **Checking.** The database is checked under the limits given, by
+  default those of R60. Every finding is printed to standard output by
+  its `to_s` (R53), one a line, in R52's order, and the exit status
+  is 1; no query is answered and nothing is dumped. Without findings,
+  queries or a dump nothing is printed and the status is 0.
+* **Queries.** Each `--query TEXT` is answered on the model (R58), under
+  the same limits (R60), in the order given. Each `--bind NAME=VALUE`
+  gives the `--query` before it the keyword `NAME`; `VALUE` is one
+  constant as a fact writes it (R6 to R8: `16`, `-1`, `0x1f`, `:iob`,
+  `"text"`, shell quoting aside), read by the parser as a source of its
+  own named `(bind NAME)`. Neither a query nor a value is ever evaluated
+  as Ruby: text that is not one constant, such as `system("ls")`, raises
+  `ParseError` there. Each query's answers are a block of lines, in R58's
+  order, written in the `--format` given, and one empty line separates
+  two blocks. Every query is answered before anything is written, so a
+  query that raises leaves standard output empty. The status is 0
+  whether or not there are answers.
+  * `text` writes each answer as its members written as a fact's columns
+    are, `(id: :tv, w: 16)`: a symbol `:name`, a string quoted as R61
+    writes it, an integer in decimal, since an answer member has no
+    column to take a base from. The line is made printable as R53 makes a
+    report. A query without answer members writes `()` once when it
+    holds and nothing when it does not. No line of a text block is
+    empty, so the blocks are told apart by the empty lines between them.
+  * `tsv` writes a header line of the answer members' names, then each
+    answer on a line, its values in member order separated by one tab:
+    an integer in decimal, a symbol as its name without the colon, a
+    string as its characters, in UTF-8. In a symbol or string a
+    backslash is written `\\`, a tab `\t`, a line feed `\n` and a carriage
+    return `\r`, so no value holds a tab or ends a line, and a reader
+    undoes the four escapes to get the value back. Nothing else is
+    escaped: TSV is data for a program, and R8 keeps every other control
+    character below U+0020 out of a string. A query without answer
+    members writes an empty header line and one empty line when it
+    holds; such a query, or one whose single member is an empty string,
+    writes empty lines that the separator between blocks does not tell
+    apart, so a reader of several such queries runs each on its own.
+    Since TSV and a dump are written for a program or a file, not a
+    terminal, they keep the C1 and other format characters R8 admits
+    (U+0080 to U+009F, bidirectional controls) as they are.
+* **Dumps.** `--dump RELATION` writes the model's rows of the relations
+  named, and `--dump-all` of every relation, by `Strata.dump` (R61):
+  facts in R61's order, strings written as themselves so that the text
+  parses back, not made printable. A relation the program does not
+  declare raises `ProgramError`. Given back with `--facts` to the same
+  rules, the dump of relations that no rule derives and no rules source
+  states is a database stating the same rows; a derived relation's rows
+  parse as facts but a facts source may not state them (R23). A dump is
+  not given together with a query, nor `--dump` with `--dump-all`: each
+  run writes one kind of output, and no option is ignored.
+* **Errors.** A `Strata::Error` (section 5.9) while building, checking,
+  querying or dumping prints its message, one located line (R53), to
+  standard error, and the status is 2. So does a usage mistake, prefixed
+  `strata: ` and followed by the usage line: an unknown option or
+  format, a missing or malformed argument, an argument given to an
+  option that takes none, an option given twice that is not
+  repeatable, no rules source, `--bind` before any
+  `--query` or without a name and `=`, one name bound twice for a
+  query, `--format` without `--query`, a dump together with a query, or
+  `--dump` with `--dump-all`. `exe/strata` is the boundary of the run:
+  it flushes standard output within it, and any other exception, a bug
+  or a broken output stream, prints `strata: ` and its class and
+  message, and the status is 2, never the 1 that means findings.
 
 ## 11. Decisions
 

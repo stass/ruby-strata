@@ -1,0 +1,24 @@
+#!/usr/bin/env ruby
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+# frozen_string_literal: true
+
+# The strata command (docs/design.md section 10.1). This is the declared
+# boundary of the run: an exception that is no Strata::Error, a bug or a
+# broken output stream, ends it with status 2, since 1 means findings.
+# Standard output is flushed inside the boundary, so a write that fails
+# there is caught too.
+require_relative "../lib/strata/cli"
+
+begin
+  status = Strata::CLI.run(ARGV, stdout: $stdout, stderr: $stderr)
+  $stdout.flush
+  exit status
+rescue StandardError, SystemStackError, NoMemoryError => e
+  begin
+    $stderr.write(Strata.printable("strata: #{e.class}: #{e.message}"), "\n")
+  rescue SystemCallError, IOError
+    # A closed standard error leaves only the status to tell.
+  end
+  exit 2
+end

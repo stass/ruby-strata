@@ -29,7 +29,5 @@ sections 12, 13 and 14 are sections 10, 11 and 12 here.
   built indexes on the model would remove it. Measure a loader first.
   Component: `lib/strata/query.rb`, `lib/strata/database.rb`.
 * [Low] **Release readiness**, when the owner wants it: README with
-  worked examples, the gemspec's metadata (homepage; whether the name
-  `strata` is free on rubygems.org), a `strata` command (design section
-  10: check files, answer a query from the shell). Component:
-  `strata.gemspec`, `README.md`, a new `exe/strata`.
+  worked examples, including the `strata` command (design section
+  10.1). Component: `README.md`.

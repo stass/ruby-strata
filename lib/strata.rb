@@ -7,6 +7,7 @@
 # docs/design.md, paths from the repository root. The library uses the
 # Ruby standard library only.
 
+require_relative "strata/version"
 require_relative "strata/errors"
 require_relative "strata/source"
 require_relative "strata/syntax"
@@ -43,7 +44,9 @@ module Strata
   def database(program, files: [], text: []) = Database.build(program, files:, text:)
 
   # The statements of one source text, in the role given (R2): :rules or
-  # :facts.
+  # :facts; or the one Syntax::Query of a query's text (R58), for :query;
+  # or the one Syntax::Const of a constant's, for :constant (docs/design.md
+  # section 10.1).
   def parse(text, role: :rules, name: Source::TEXT_NAME) =
     Parser.parse([Source.from_text(text, name:)], role:)
 

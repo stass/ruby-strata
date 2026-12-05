@@ -4,6 +4,7 @@
 
 require "minitest/autorun"
 require "json"
+require "pathname"
 require "rbconfig"
 require "tmpdir"
 require_relative "../lib/strata"
@@ -214,12 +215,29 @@ class TestStrataFront < Minitest::Test
     end
   end
 
+  def test_a_file_name_prints_escaped_whatever_its_bytes_or_class
+    at = Strata::Location.new(file: "d\xFF.dl".b, line: 1, column: 2)
+    assert_equal "d\\xFF.dl:1:2", at.to_s
+    assert_equal "d\\xFF.dl:1:2: found \\xC3\\xA9", Strata::ParseError.new("found \u00E9", at:).message
+    assert_equal "d\\xFF.dl: \\xC3\\xA9", Strata::SourceError.new("\u00E9", file: "d\xFF.dl".b).message
+    missing = Pathname.new(File.join(Dir.tmpdir, "strata-missing-#{Process.pid}.dl"))
+    error = assert_raises(Strata::SourceError) { Strata.program(files: [missing]) }
+    assert_equal "#{missing}: cannot be read (ENOENT)", error.message
+    assert_equal "#{missing}:1:1", Strata::Location.new(file: missing, line: 1, column: 1).to_s
+  end
+
+  def test_an_unknown_role_is_refused
+    error = assert_raises(Strata::ValueError) { Strata.parse("a(x: 1).", role: :bogus) }
+    assert_equal :bogus, error.value
+  end
+
   def test_the_library_requires_only_the_standard_library
     files = [File.join(LIB, "strata.rb"), *Dir[File.join(LIB, "strata", "**", "*.rb")]]
     assert_operator files.size, :>, 2
     files.each do |file|
       File.read(file).scan(/\b(require|require_relative|autoload)\b\s*\(?\s*(?::\w+\s*,\s*)?["']([^"']+)["']/).each do |kind, path|
-        assert(kind == "require_relative" ? !path.include?("..") : STDLIB.include?(path), "#{file}: #{kind} #{path}")
+        inside = kind == "require_relative" && File.expand_path(path, File.dirname(file)).start_with?(File.join(LIB, ""))
+        assert(kind == "require_relative" ? inside : STDLIB.include?(path), "#{file}: #{kind} #{path}")
       end
     end
     script = "seen = $LOADED_FEATURES.dup; require #{File.join(LIB, 'strata').inspect}; puts $LOADED_FEATURES - seen"

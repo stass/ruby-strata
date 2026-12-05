@@ -5,7 +5,7 @@
 require "rake/testtask"
 
 # Source files that must be ASCII-only; Markdown prose is exempt.
-SOURCES = FileList["Rakefile", "*.gemspec", "{lib,test}/**/*.rb"].to_a.freeze
+SOURCES = FileList["Rakefile", "*.gemspec", "exe/*", "{lib,test}/**/*.rb"].to_a.freeze
 
 Rake::TestTask.new(:test) do |t|
   t.libs = ["lib"]

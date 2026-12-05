@@ -6,10 +6,12 @@ module Strata
   # A place in a source: its file name ("(text)" for a source given as
   # text), a line and column counted from 1 (LANGUAGE.md R3), and the
   # source's position in statement order (R22), which tells apart sources
-  # of one name when findings are sorted (R52).
+  # of one name when findings are sorted (R52). to_s writes the file name
+  # printable (R53), so a message quoting a location is ASCII there
+  # whatever bytes or encoding the name came in.
   Location = Data.define(:file, :line, :column, :source) do
     def initialize(file:, line:, column:, source: 0) = super
-    def to_s = "#{file}:#{line}:#{column}"
+    def to_s = "#{Strata.printable(file.to_s)}:#{line}:#{column}"
   end
 
   # Text made safe for a terminal (R53): every byte outside printable
@@ -30,7 +32,8 @@ module Strata
       @location = at
       @file = file
       text = "#{text[0, TEXT_LIMIT]}..." if text.length > TEXT_LIMIT
-      super(Strata.printable([at || file, text].compact.join(": ")))
+      place = at ? at.to_s : file&.then { Strata.printable(_1.to_s) }
+      super(Strata.printable([place, text].compact.join(": ")))
     end
   end
 

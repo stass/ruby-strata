@@ -19,7 +19,10 @@ module Strata
   # The role decides what a source may hold (R2): :rules every statement,
   # :facts only facts and blocks, in which `relation` and `forbid` are
   # ordinary names; :query one body and nothing after it (R58), which
-  # parses to one Syntax::Query.
+  # parses to one Syntax::Query; :constant one constant as a fact writes
+  # it (R6 to R8) and nothing after it, which parses to one Syntax::Const:
+  # how the strata command reads a query binding (docs/design.md section
+  # 10.1).
   #
   # No input can exhaust the Ruby stack: the parser recurses only into
   # nested expressions, and an operand nested past the depth limit is
@@ -65,8 +68,11 @@ module Strata
 
     def parse
       statements = []
-      if @role == :query then statements << query
-      else statements << statement until peek.kind == :end
+      case @role
+      in :query then statements << query
+      in :constant then statements << whole_constant
+      in :rules | :facts then statements << statement until peek.kind == :end
+      else raise ValueError.new("a role is :rules, :facts, :query or :constant, not #{@role.inspect}", value: @role)
       end
       Parsed.new(statements: statements.freeze, limit_error: @limit_error || @lexer.limit_error)
     end
@@ -172,6 +178,8 @@ module Strata
       fail_at(peek, "',' or the end of the query") unless peek.kind == :end
       Syntax::Query.new(body:, at:)
     end
+
+    def whole_constant = constant.tap { fail_at(peek, "the end of the value") unless peek.kind == :end }
 
     def forbid
       at = take.at

@@ -53,7 +53,9 @@ module Strata
 
     # The members of an answer: the variables outside braces no keyword
     # binds, in order of first appearance. One named as R14 refuses a
-    # column would break its answers as it would a row.
+    # column would break its answers as it would a row. The strata
+    # command's TSV header asks for them too, since a query without
+    # answers has no answer to take them from.
     def answer_names(query, given)
       names = Syntax.outer_variables(query.body) - given.keys
       refused = names.find { Declarations.refused_column?(_1) }
@@ -70,6 +72,6 @@ module Strata
         [name, table]
       end
     end
-    private_class_method :answer_names, :tables
+    private_class_method :tables
   end
 end
