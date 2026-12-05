@@ -476,6 +476,23 @@ to text of the same meaning,
 so a generator that emits rules builds nodes
 and pastes no strings. There is no second, Ruby-only way to write a rule.
 
+The statements enter the program as that text: printed one a line, they
+are one more rules source, named `(statements)`, after the files and
+the text, so the parser is the one way in and an error is located in
+the printed text (R51). After the parse each statement is compared with
+the one the text gave in its place, apart from what printing may change
+without changing meaning: locations, written parentheses, an integer's
+unwritten base (decimal), and a `-` on an integer constant, which the
+parser reads as part of the constant in a fact, an atom or an interval
+bound and as a negation in an expression. A statement that differs (a name holding text of its own,
+a member of a kind the parser never builds) raises `ProgramError`; it is
+never read as what its text happens to spell. A constant whose value is
+not a Strata value (R56) raises `ValueError` as it prints, and anything
+in `statements:` but a declaration, fact, block, rule or constraint
+raises `ProgramError`. A member Ruby cannot print at all, such as a
+body that is not a list, raises Ruby's own error, and so does a tree
+nested deeper than the Ruby stack, since printing recurses.
+
 `Strata.dump(rows)` writes rows as facts, one per line, columns named, in
 the relation's order; parsing the text gives the rows back. An integer is
 written in the base its column's interval is declared in (`address:
@@ -517,8 +534,8 @@ failure; `find` returns `nil` for "absent", and says so in its name.
 |---|---|---|
 | `SourceError` | a file cannot be read, is larger than the source limit, or is not UTF-8 | the path |
 | `ParseError` | a source or a query is not in the grammar | location |
-| `ProgramError` | a program, query or read is ill-formed: an unknown relation or column, a relation declared twice, a type clash (a query keyword or a pattern value of another base type than its variable or column included), an unsafe or once-used variable, recursion through `not` or an aggregate, a facts source stating a relation the rules define | location |
-| `ValueError` | a Ruby value is not a Datalog value, a row lacks a column or names one its relation lacks, or an edit is given anything but a row of its program; a limit is not a positive `Integer` | the value, or the column's name |
+| `ProgramError` | a program, query or read is ill-formed: an unknown relation or column, a relation declared twice, a type clash (a query keyword or a pattern value of another base type than its variable or column included), an unsafe or once-used variable, recursion through `not` or an aggregate, a facts source stating a relation the rules define, a statement in `statements:` that is not a statement node or prints to text of another meaning (5.7) | location |
+| `ValueError` | a Ruby value is not a Datalog value, a row lacks a column or names one its relation lacks, an edit is given anything but a row of its program, or `Strata.dump` anything but a row; a limit is not a positive `Integer` | the value, or the column's name |
 | `RowError` | `fetch` finds none or several rows, or `find` several; a database is read for a relation a rule derives; an edit changes nothing or names a relation facts may not state | the relation and pattern |
 | `Rejected` | `check!` on a database with findings | the findings |
 | `LimitError` | a check or a query crosses a limit (section 7.4) | the limit and where |
@@ -805,6 +822,9 @@ weigh it.
    the engine's size is reported beside them.
 6. **A fact stated twice is always a finding**, not an opt-in per
    relation; no table needs to restate a row.
+7. **There is no `db[:relation]`.** `program[:relation]` is the schema and
+   its row class; rows are read by `rows`, `fetch` and `find`, so `[]`
+   keeps one meaning.
 
 ## 12. Risks
 

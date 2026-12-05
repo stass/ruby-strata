@@ -30,12 +30,14 @@ sections 12, 13 and 14 are sections 10, 11 and 12 here.
 
 ## Planned features
 
-* [High] **Part 4, the Ruby interface** (docs/design.md sections 5.1-5.8,
-  8): `Strata.dump` (R61); programs and facts from Ruby values (5.7) and
-  the `statements:` argument. The spec runner then runs the 2 cases it
-  skips (`test/test_strata_spec.rb`, `PART_FOUR`). This is what the
-  first user needs before it vendors Strata (docs/handoff.md section 6).
-  Component: `lib/strata/database.rb`, new interface files.
+* [Low] **`program.database(rows:)` is in design section 5.1's table but
+  not built, and nothing specifies it.** The owner decides: drop it from
+  the table, since `program.database(...).with(*rows)` already states rows
+  built in Ruby (located at the call, R51), or define it in LANGUAGE.md
+  (where its rows are located, whether a row given twice is a `Restated`
+  finding as Decision 6 says or a `RowError` as `with` says, and which
+  error a relation the rules state raises). Recommended: drop it.
+  Component: `lib/strata/database.rb`, docs/design.md section 5.1.
 * [Low] **Query tables are built per query.** `Model#query` copies the
   model's rows of every relation it reads into fresh Tables, and their
   indexes, on each call: about 7 ms a query over a 2,500-row relation,

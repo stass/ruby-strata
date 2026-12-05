@@ -535,7 +535,9 @@ keyword. A statement's location is its relation name for a fact, an
 inner fact and a rule head, the keyword for a declaration and a
 constraint. A row added by an edit is located at the file and line of
 the Ruby call that added it, column 0; a source given as text, not as a
-file, has the file name `(text)`. A `ParseError` carries the location of
+file, has the file name `(text)`, and statements given as Syntax nodes
+(`statements:`) are located in the text they print to, one source named
+`(statements)` after every other. A `ParseError` carries the location of
 the first token that does not fit, a `ProgramError` that of the
 statement at fault.
 
@@ -673,7 +675,10 @@ column's interval is written (`0x` with lower-case digits, `0o`, `0b`
 or decimal), following a domain column to the interval of its base
 column; a negative value is `-` before the prefix. An integer column
 without an interval writes decimal. Parsing the text gives the rows
-back. A finding's `to_s` quotes values the same way, then applies R53;
+back whenever it is within the source size limit of R1 (a dump that
+is not stays readable only split between sources, and one row's text
+cannot be split); anything but a row raises `ValueError`. A finding's `to_s` quotes
+values the same way, then applies R53;
 a violation's binding is written in the base of the first column the
 variable fills in the constraint's text, and in decimal if it fills
 none.
@@ -685,7 +690,7 @@ none.
 | `SourceError` | building a program, database or query: a source not UTF-8, holding NUL, or too long | R1, R58 |
 | `ParseError` | building a program, database or query: text outside the grammar | R2 to R9, R19, R21, R25, R32, R41, R46 |
 | `ProgramError` | building a program, database or query: an ill-formed program | R12 to R15, R19, R21, R23 to R30, R38, R42, R45, R46, R47, R58 |
-| `ValueError` | building a row or binding a query keyword: not a Strata value | R56, R58 |
+| `ValueError` | building a row, binding a query keyword or printing a statement's constant: not a Strata value; `Strata.dump` given anything but a row | R56, R58, R61 |
 | `RowError` | an edit that changes nothing or names a relation it may not; `fetch` finding no row or several | R55, R57 |
 | `Rejected` | `check!` on a database with findings | R54 |
 | `LimitError` | building (R8, R59), checking or querying (R60) past a limit | R8, R59, R60 |
@@ -810,7 +815,8 @@ so the owner can check each one.
 23. A query's failing bindings give no answer rather than raising (R58);
     a query has no report to put a `Failure` in.
 24. A row added by an edit is located at its Ruby call's file and line,
-    column 0, and a source given as text is named `(text)` (R51).
+    column 0, a source given as text is named `(text)` and statements
+    given as nodes `(statements)` (R51).
 25. A declaration holds at most 256 columns (R59). A row class is
     `Data.define` over the column names, which Ruby takes as arguments,
     and on the Ruby 3.2 floor 200,000 of them overflow the VM stack; 256

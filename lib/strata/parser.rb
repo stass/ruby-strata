@@ -46,10 +46,13 @@ module Strata
     private_constant :Elided
 
     # The statements of the sources, in order, all in one role.
-    def self.parse(sources, role:)
+    def self.parse(sources, role:) = parse_each(sources, role:).flatten(1)
+
+    # The statements of each source, a list for each, in order.
+    def self.parse_each(sources, role:)
       parsed = sources.map { new(_1, role:).parse }
       parsed.filter_map(&:limit_error).first&.then { raise _1 }
-      parsed.flat_map(&:statements)
+      parsed.map(&:statements)
     end
 
     private_class_method :new

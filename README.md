@@ -55,10 +55,10 @@ base its column's interval is written in.
 
 Strata has the language reference with its hand-written spec cases,
 the front end (source to a checked, stratified program) and the
-evaluator (semi-naive, per stratum, with findings). The rest of the Ruby
-interface (edits that return new databases, row access by key, queries,
-`Strata.dump`) is open work in [TODO.md](TODO.md), and the interface is
-not stable until it exists.
+evaluator (semi-naive, per stratum, with findings) and the Ruby
+interface of docs/design.md section 5: edits that return new databases,
+row access by pattern, queries, `Strata.dump`, and programs built from
+Syntax nodes. Open work is in [TODO.md](TODO.md).
 
 Strata does not defend against hostile programs or data. Its evaluation
 limits, a cap on derived rows and a step count, are runaway guards that

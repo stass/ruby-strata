@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
+# frozen_string_literal: true
+
+# Programs from Ruby values (docs/design.md section 5.7; LANGUAGE.md R51):
+# Syntax nodes built in Ruby and given as statements: build the program
+# their printed text builds, as one more rules source named
+# (statements); a node that prints to text of another meaning, or holds
+# a value that is not a Strata value, is refused. Expectations are
+# written from the reference.
+
+require "minitest/autorun"
+require_relative "../lib/strata"
+
+class StrataStatementsTest < Minitest::Test
+  S = Strata::Syntax
+
+  TEXT = <<~DL
+    relation edge(a: integer, b: integer).
+    relation path(a: integer, b: integer).
+    edge(a: 1, b: 2).
+    edge(a: 2, b: 3).
+    path(a:, b:) if edge(a:, b:).
+    path(a:, b:) if path(a:, b: c), edge(a: c, b:).
+    forbid looped if path(a:, b: a).
+  DL
+
+  def var(name) = S::Var.new(name:)
+  def const(value, base = nil) = S::Const.new(value:, base:)
+  def arg(column, value) = S::Arg.new(column:, value:)
+  def atom(relation, **args) = S::Atom.new(relation:, args: args.map { arg(_1, _2) })
+  def declaration(name, **columns) =
+    S::Declaration.new(name:, columns: columns.map { S::ColumnDeclaration.new(name: _1, type: _2) }, clauses: [])
+  def integer = S::TypeName.new(name: :integer)
+  def fact(relation, **args) = S::Fact.new(atom: atom(relation, **args.transform_values { const(_1) }))
+
+  def built
+    [declaration(:edge, a: integer, b: integer), declaration(:path, a: integer, b: integer),
+     fact(:edge, a: 1, b: 2), fact(:edge, a: 2, b: 3),
+     S::Rule.new(head: atom(:path, a: var(:a), b: var(:b)), body: [atom(:edge, a: var(:a), b: var(:b))]),
+     S::Rule.new(head: atom(:path, a: var(:a), b: var(:b)),
+                 body: [atom(:path, a: var(:a), b: var(:c)), atom(:edge, a: var(:c), b: var(:b))]),
+     S::Forbid.new(label: :looped, body: [atom(:path, a: var(:a), b: var(:a))])]
+  end
+
+  def model_rows(program, relation) = program.database.check!.rows(relation).map(&:to_h)
+
+  def test_statements_built_in_ruby_build_the_program_their_text_builds
+    from_text = Strata.program(text: TEXT)
+    from_nodes = Strata.program(statements: built)
+    %i[edge path].each { assert_equal model_rows(from_text, _1), model_rows(from_nodes, _1) }
+    assert_equal [{ a: 1, b: 2 }, { a: 1, b: 3 }, { a: 2, b: 3 }], model_rows(from_nodes, :path)
+  end
+
+  def test_statements_the_parser_built_give_the_same_program
+    program = Strata.program(statements: Strata.parse(TEXT))
+    assert_equal model_rows(Strata.program(text: TEXT), :path), model_rows(program, :path)
+  end
+
+  def test_statements_follow_files_and_text_as_one_source_named_statements
+    program = Strata.program(text: "relation a(x: integer).\na(x: 1).\n", statements: [fact(:a, x: 1)])
+    assert_equal ["(text)", "(statements)"], program.sources
+    restated = program.database.check.findings.first
+    assert_instance_of Strata::Restated, restated
+    assert_equal ["(statements)", 1, 1], [restated.location.file, restated.location.line, restated.location.column]
+  end
+
+  def test_an_error_in_a_statement_is_located_in_the_printed_statements
+    error = assert_raises(Strata::ProgramError) { Strata.program(statements: [declaration(:a, x: integer), fact(:b, x: 1)]) }
+    assert_equal ["(statements)", 2, 1], [error.location.file, error.location.line, error.location.column]
+  end
+
+  # The printer adds the parentheses the nesting needs (R33):
+  # (x + 1) * 2, not x + 1 * 2.
+  def test_an_expression_built_without_parentheses_keeps_its_nesting
+    sum = S::Binary.new(op: :+, left: var(:x), right: const(1))
+    rule = S::Rule.new(head: atom(:b, y: var(:y)),
+                       body: [atom(:a, x: var(:x)), S::Comparison.new(op: :"=", left: var(:y), right: S::Binary.new(op: :*, left: sum, right: const(2)))])
+    program = Strata.program(statements: [declaration(:a, x: integer), declaration(:b, y: integer), fact(:a, x: 4), rule])
+    assert_equal [{ y: 10 }], model_rows(program, :b)
+  end
+
+  def test_a_negative_constant_built_in_ruby_reads_as_the_negative_number
+    rule = S::Rule.new(head: atom(:b, y: var(:y)),
+                       body: [atom(:a, x: var(:x)), S::Comparison.new(op: :"=", left: var(:y), right: S::Binary.new(op: :+, left: var(:x), right: const(-5)))])
+    negated = S::Fact.new(atom: atom(:a, x: S::Neg.new(operand: const(7))))
+    program = Strata.program(statements: [declaration(:a, x: integer), declaration(:b, y: integer), fact(:a, x: 4), negated, rule])
+    assert_equal [{ y: -12 }, { y: -1 }], model_rows(program, :b)
+  end
+
+  def test_a_constant_that_is_not_a_strata_value_is_a_value_error
+    [1.5, nil, 2**64, "a\u0000b", :"Not a name"].each do |value|
+      assert_raises(Strata::ValueError, value.inspect) { Strata.program(statements: [declaration(:a, x: integer), fact(:a, x: value)]) }
+    end
+  end
+
+  # A name holding text of its own prints to other statements; it is
+  # refused, not read as what it spells.
+  def test_a_statement_printing_to_text_of_another_meaning_is_refused
+    smuggled = S::Fact.new(atom: atom(:"a(x: 1).\na", x: const(2)))
+    error = assert_raises(Strata::ProgramError) { Strata.program(statements: [declaration(:a, x: integer), smuggled]) }
+    assert_match(/statement 2 of statements: prints to text of another meaning/, error.message)
+    assert_raises(Strata::ProgramError) { Strata.program(statements: [declaration(:a, x: S::TypeName.new(name: "integer"))]) }
+  end
+
+  # Every source is read before any is printed or parsed (R46's stages).
+  def test_a_source_error_comes_before_a_statement_that_does_not_print
+    assert_raises(Strata::SourceError) do
+      Strata.program(files: [File.join(__dir__, "no-such-file.dl")], statements: [fact(:a, x: 1.5)])
+    end
+  end
+
+  def test_anything_but_a_statement_node_is_refused
+    [["relation a(x: integer)."], [atom(:a, x: const(1))], [S::Query.new(body: [atom(:a, x: var(:x))])], [nil], [false],
+     [declaration(:a, x: integer), nil]].each do |statements|
+      error = assert_raises(Strata::ProgramError) { Strata.program(statements:) }
+      assert_match(/not a statement/, error.message)
+    end
+  end
+
+  def test_an_unknown_arithmetic_operator_is_refused
+    bad = S::Binary.new(op: :^, left: S::Binary.new(op: :+, left: var(:x), right: const(1)), right: const(2))
+    rule = S::Rule.new(head: atom(:b, y: var(:y)),
+                       body: [atom(:a, x: var(:x)), S::Comparison.new(op: :"=", left: var(:y), right: bad)])
+    assert_raises(Strata::ProgramError) { Strata.program(statements: [declaration(:a, x: integer), declaration(:b, y: integer), rule]) }
+  end
+end

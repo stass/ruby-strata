@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require_relative "errors"
+require_relative "value"
 
 module Strata
   # The tree the parser builds (docs/design.md sections 5.7 and 7.1):
@@ -78,8 +79,9 @@ module Strata
     # Expressions (R33). An integer constant keeps the base it is written
     # in (:dec, :hex, :oct or :bin), which R61 prints by; other constants
     # have base nil. A Paren is a written pair of parentheses, which
-    # counts toward depth.
-    Const = node(:value, :base) { def to_s = Syntax.literal(value, base) }
+    # counts toward depth. A constant built in Ruby prints only when its
+    # value is a Strata value (R56); otherwise to_s raises ValueError.
+    Const = node(:value, :base) { def to_s = Syntax.literal(Value.check(value), base) }
     Var = node(:name) { def to_s = name.to_s }
     Neg = node(:operand) do
       def to_s = operand.is_a?(Binary) ? "-(#{operand})" : "-#{operand}"
@@ -106,11 +108,13 @@ module Strata
     # The text of a list of statements: each on a line of its own.
     def print(statements) = statements.map { "#{_1}\n" }.join
 
-    # A value as a constant of R6 to R8, an integer in the given base.
+    # A value as a constant of R6 to R8, an integer in the given base. A
+    # string escapes the five characters R8 escapes and writes every other
+    # one as itself, so a string value of R10 reads back as itself.
     def literal(value, base = :dec)
       case value
       in Integer
-        prefix, radix = BASES.fetch(base || :dec)
+        prefix, radix = BASES.fetch(base || :dec) { raise ValueError.new("an integer's base is :dec, :hex, :oct or :bin", value: base) }
         "#{'-' if value.negative?}#{prefix}#{value.abs.to_s(radix)}"
       in Symbol then ":#{value}"
       in String then "\"#{value.gsub(/["\\\n\t\r]/, ESCAPES)}\""
@@ -151,13 +155,42 @@ module Strata
         end
       end
 
+    # A node as far as its meaning goes, so a tree built in Ruby compares
+    # with the tree its printed text parses to (docs/design.md section
+    # 5.7): every location and written parenthesis dropped, an integer's
+    # unwritten base read as decimal and any other constant's as none,
+    # and a minus on an integer constant folded into it, since the parser
+    # reads `-5` as either by where it stands (R6, R33).
+    def bare(node)
+      case node
+      in Array then node.map { bare(_1) }
+      in Paren[expression:] then bare(expression)
+      in Const[value: Integer => value, base:] then Const.new(value:, base: base || :dec)
+      in Const[value:] then Const.new(value:, base: nil)
+      in Node then folded(node.class.new(**node.to_h.except(:at).transform_values { bare(_1) }))
+      else node
+      end
+    end
+
+    # A negated integer constant as the negative constant, in its base.
+    def folded(node)
+      case node
+      in Neg[operand: Const[value: Integer => number, base:]] then Const.new(value: -number, base:)
+      else node
+      end
+    end
+
     # Whether operand prints without parentheses as an operand of binary.
     def tighter?(binary, operand, right:)
       return true unless operand.is_a?(Binary)
 
-      outer = PRECEDENCE.fetch(binary.op)
-      inner = PRECEDENCE.fetch(operand.op)
+      outer = precedence(binary)
+      inner = precedence(operand)
       right ? inner > outer : inner >= outer
     end
+
+    def precedence(binary) =
+      PRECEDENCE.fetch(binary.op) { raise ProgramError, "an arithmetic operator is one of :+, :-, :*, :/ and :mod" }
+    private_class_method :folded, :precedence
   end
 end
