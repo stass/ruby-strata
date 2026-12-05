@@ -114,6 +114,62 @@ class StrataCliTest < Minitest::Test
     assert_equal Run.new(status: 2, out: "", err: "a limit is a positive Integer, not 0\n"), run
   end
 
+  # Statistics
+
+  # wide examines the three register rows and derives tv and mouse; tv
+  # examines the one wide row whose id is :tv, and no register row.
+  STATS_RULES = "#{RULES}forbid tv if wide(id: :tv), register(id: :nothing).\n"
+
+  def test_verbose_writes_the_checks_totals_to_standard_error
+    assert_equal Run.new(status: 0, out: "", err: "strata: 3 stated rows, 2 derived rows, 4 steps\n"),
+                 strata(file("stats.dl", STATS_RULES), "--facts", facts, "-v")
+  end
+
+  def test_a_count_of_one_is_singular
+    one = file("one.dl", "register(id: :tv, width: 16, note: \"tv\").\n")
+    assert_equal "strata: 1 stated row, 1 derived row, 1 step\n", strata(rules, "-f", one, "--verbose").err
+  end
+
+  def test_verbose_twice_writes_a_line_for_each_node_and_constraint
+    expected = "strata: 3 stated rows, 2 derived rows, 4 steps\n" \
+               "strata: node register: 0 derived rows, 0 steps\n" \
+               "strata: node wide: 2 derived rows, 3 steps\n" \
+               "strata: constraint tv: 1 step\n"
+    stats = file("stats.dl", STATS_RULES)
+    assert_equal Run.new(status: 0, out: "", err: expected), strata(stats, "-f", facts, "-vv")
+    assert_equal Run.new(status: 0, out: "", err: expected), strata(stats, "-f", facts, "-v", "--verbose")
+  end
+
+  def test_statistics_are_written_with_findings_and_mark_what_is_skipped
+    misfit = file("misfit.dl", "#{FACTS}register(id: :big, width: 99, note: \"big\").\n")
+    run = strata(file("stats.dl", STATS_RULES), "-f", misfit, "-vv")
+    assert_equal 1, run.status
+    assert_match(/does not fit its type\n\z/, run.out)
+    assert_equal "strata: 4 stated rows, 0 derived rows, 0 steps\n" \
+                 "strata: node register: 0 derived rows, 0 steps\n" \
+                 "strata: node wide: 0 derived rows, 0 steps, skipped\n" \
+                 "strata: constraint tv: 0 steps, skipped\n", run.err
+  end
+
+  def test_statistics_leave_the_answers_on_standard_output_as_they_are
+    assert_equal Run.new(status: 0, out: "(id: :mouse)\n(id: :tv)\n", err: "strata: 3 stated rows, 2 derived rows, 3 steps\n"),
+                 strata(rules, "-f", facts, "-q", "wide(id:)", "-v")
+  end
+
+  def test_a_check_crossing_a_limit_writes_no_statistics
+    run = strata(rules, "--facts", facts, "--steps", "1", "-vv")
+    assert_equal 2, run.status
+    assert_equal 1, run.err.lines.size
+    assert_match(/wide/, run.err)
+  end
+
+  def test_verbose_is_given_at_most_twice
+    assert_usage_error strata(rules, "-v", "-v", "-v"), "--verbose is given more than twice"
+    assert_usage_error strata(rules, "-vv", "-v"), "--verbose is given more than twice"
+    assert_usage_error strata(rules, "-vv", "-vv"), "--verbose is given more than twice"
+    assert_usage_error strata(rules, "-vv=1"), "invalid option: -vv=1"
+  end
+
   # Queries
 
   def test_a_query_prints_each_answer_as_named_values_in_order
@@ -285,7 +341,8 @@ class StrataCliTest < Minitest::Test
   end
 
   def test_only_the_listed_options_are_accepted_whole
-    assert_usage_error strata(rules, "-v"), "invalid option: -v"
+    assert_usage_error strata(rules, "-x"), "invalid option: -x"
+    assert_usage_error strata(rules, "-vvv"), "invalid option: -vvv"
     assert_usage_error strata(rules, "--fac", facts), "invalid option: --fac"
     assert_usage_error strata(rules, "--*-completion-bash=-"), "invalid option: --*-completion-bash=-"
   end
@@ -384,6 +441,7 @@ class StrataCliTest < Minitest::Test
       -E, --dump-all           write every relation's rows as facts
           --rows N             the rows limit (R60)
           --steps N            the steps limit (R60)
+      -v, --verbose            print check statistics to stderr; -vv in detail
       -h, --help               print this text and exit
       -V, --version            print the version and exit
   TEXT

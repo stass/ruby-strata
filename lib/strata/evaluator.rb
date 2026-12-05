@@ -12,8 +12,9 @@ module Strata
   # One check of a database (LANGUAGE.md R49 to R52): the stated rows are
   # stored, then the nodes run in the program's order, each to its fixed
   # point and then checked against its declarations, then the
-  # constraints. call returns the report, the tables and the check's
-  # Record. An evaluator is used once; it raises only LimitError (R60).
+  # constraints. call returns the report, with what the check counted
+  # (Stats), the tables and the check's Record. An evaluator is used
+  # once; it raises only LimitError (R60).
   # The chains it runs are the program's, compiled when the program was
   # built; the check's tables and budget reach a chain through its run's
   # Plan::Context, and its leaf through the run as well.
@@ -39,6 +40,12 @@ module Strata
     # with its sort key; whether it is unclean (R50); and the rows and
     # steps it counted toward the budget (R60).
     Outcome = Data.define(:findings, :unclean, :rows, :steps)
+
+    # How one node or constraint ran in this check: its Outcome, nil for
+    # one skipped, and its status in Stats (:evaluated, :reused or
+    # :skipped).
+    Ran = Data.define(:outcome, :status)
+    SKIPPED = Ran.new(outcome: nil, status: :skipped)
 
     # What a check keeps for a later one to reuse: the Outcome of each
     # node and of each constraint, by index, nil for one skipped; and the
@@ -74,11 +81,28 @@ module Strata
       nodes = @program.nodes.each_with_index.map { node(_1, _2) }
       checks = @program.checks.each_with_index.map { constraint(_1, _2) }
       findings = @findings.sort_by(&:first).map(&:last).freeze
-      record = Record.new(nodes: nodes.freeze, checks: checks.freeze, rows: @tables.transform_values { _1.rows.freeze }.freeze)
-      [Report.new(findings:, skipped: @skipped.sort.freeze), @tables, record]
+      record = Record.new(nodes: nodes.map(&:outcome).freeze, checks: checks.map(&:outcome).freeze,
+                          rows: @tables.transform_values { _1.rows.freeze }.freeze)
+      [Report.new(findings:, skipped: @skipped.sort.freeze, stats: stats(nodes, checks)), @tables, record]
     end
 
     private
+
+    # What the check counted (design section 5.5), from the Ran of each
+    # node and constraint: the rows stored as stated, and each one's
+    # counts, 0 for one skipped, with its status.
+    def stats(nodes, checks)
+      Stats.new(
+        stated: @stated_at.size,
+        nodes: @program.nodes.zip(nodes).map do |node, ran|
+          Stats::Node.new(relations: node.relations, rows: ran.outcome&.rows || 0, steps: ran.outcome&.steps || 0,
+                          status: ran.status)
+        end.freeze,
+        constraints: @program.checks.zip(checks).map do |check, ran|
+          Stats::Constraint.new(label: check.checked.statement.label, steps: ran.outcome&.steps || 0, status: ran.status)
+        end.freeze
+      )
+    end
 
     # R22: a row stated again is a Restated finding and makes its relation
     # unclean (R50); it is stored once.
@@ -95,21 +119,23 @@ module Strata
       end
     end
 
-    # R49, R50: a node reading an unclean or skipped relation is skipped
-    # and gives nil; any other gives its earlier Outcome when that stands,
-    # else it is evaluated. Every relation of a node not given its earlier
-    # Outcome counts as changed for what reads it.
+    # R49, R50: the Ran of a node. One reading an unclean or skipped
+    # relation is skipped; any other gives its earlier Outcome again
+    # (reused) when that stands, else it is evaluated. Every relation of
+    # a node not given its earlier Outcome counts as changed for what
+    # reads it.
     def node(node, index)
       if node.reads.any? { @unclean.key?(_1) }
         changed(node.relations)
         @skipped.concat(node.relations)
         node.relations.each { @unclean[_1] = true }
-        return nil
+        return SKIPPED
       end
       earlier = earlier_outcome(@earlier&.record&.nodes, index, [*node.relations, *node.reads])
-      outcome = reuse(earlier, node.relations) || evaluate(node)
+      reused = reuse(earlier, node.relations)
+      outcome = reused || evaluate(node)
       node.relations.each { @unclean[_1] = true } if outcome.unclean
-      outcome
+      Ran.new(outcome:, status: reused ? :reused : :evaluated)
     end
 
     def changed(names) = names.each { @changed[_1] = true }
@@ -315,15 +341,16 @@ module Strata
       end
     end
 
-    # R47, R48, R50: a constraint reading an unclean or skipped relation
-    # is skipped and gives nil; any other gives its earlier Outcome when
-    # that stands, else it is evaluated.
+    # R47, R48, R50: the Ran of a constraint. One reading an unclean or
+    # skipped relation is skipped; any other gives its earlier Outcome
+    # again (reused) when that stands, else it is evaluated.
     def constraint(check, index)
       if check.reads.any? { @unclean.key?(_1) }
         @skipped << check.checked.statement.label
-        return nil
+        return SKIPPED
       end
-      reuse(earlier_outcome(@earlier&.record&.checks, index, check.reads), []) || measured { violations(check) }
+      reused = reuse(earlier_outcome(@earlier&.record&.checks, index, check.reads), [])
+      reused ? Ran.new(outcome: reused, status: :reused) : Ran.new(outcome: measured { violations(check) }, status: :evaluated)
     end
 
     # One Violation for each distinct combination of the constraint's

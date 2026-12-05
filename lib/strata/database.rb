@@ -72,8 +72,8 @@ module Strata
     def without(*rows) = edit(call: caller_locations(1, 1).first, remove: rows)
     def replace(old, new) = edit(call: caller_locations(1, 1).first, remove: [old], add: [new])
 
-    # Every finding and the skipped names (R49 to R52); raises only
-    # LimitError.
+    # Every finding, the skipped names (R49 to R52) and what the check
+    # counted (Stats); raises only LimitError.
     def check(limits: Limits.new) = result(limits).report
 
     # The model when the check has no findings, else raises Rejected (R54).

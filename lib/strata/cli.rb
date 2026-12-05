@@ -8,7 +8,8 @@ module Strata
   # The strata command (docs/design.md section 10.1): builds a program
   # from rules files and a database from facts files, checks it, and
   # prints its findings, or else the answers of queries on its model or a
-  # dump of its rows. run takes the arguments and the two output streams
+  # dump of its rows, and with -v what the check counted on standard
+  # error. run takes the arguments and the two output streams
   # and returns the exit status, so nothing here exits the process. It
   # reads only the files it is named; queries and binding values go
   # through the parser, never Ruby.
@@ -38,10 +39,15 @@ module Strata
       Option.new(short: "-E", long: "--dump-all", value: nil, repeatable: false, help: "write every relation's rows as facts"),
       Option.new(short: nil, long: "--rows", value: "N", repeatable: false, help: "the rows limit (R60)"),
       Option.new(short: nil, long: "--steps", value: "N", repeatable: false, help: "the steps limit (R60)"),
+      Option.new(short: "-v", long: "--verbose", value: nil, repeatable: true,
+                 help: "print check statistics to stderr; -vv in detail"),
       Option.new(short: "-h", long: "--help", value: nil, repeatable: false, help: "print this text and exit"),
       Option.new(short: "-V", long: "--version", value: nil, repeatable: false, help: "print the version and exit")
     ].freeze
-    SPELLINGS = OPTIONS.flat_map { |option| [option.short, option.long].compact.map { [_1, option] } }.to_h.freeze
+    # Every spelling of every option, and -vv, the one grouping read: -v
+    # given twice.
+    SPELLINGS = OPTIONS.flat_map { |option| [option.short, option.long].compact.map { [_1, option] } }.to_h
+                       .then { _1.merge("-vv" => _1.fetch("-v")) }.freeze
     HELP = OPTIONS.map { |option|
       short = option.short && "#{option.short},"
       spelled = [option.long, option.value].compact.join(" ")
@@ -50,9 +56,10 @@ module Strata
 
     # The command line, read: the rules and facts files in order; the
     # queries in order, each a Request; the format of their answers; the
-    # relations to dump, an Array of names, :all, or nil for no dump; and
-    # the limits given, a Hash for Limits.new.
-    Options = Data.define(:rules, :facts, :queries, :format, :dump, :limits)
+    # relations to dump, an Array of names, :all, or nil for no dump; the
+    # limits given, a Hash for Limits.new; and how many times -v is given,
+    # 0 to 2.
+    Options = Data.define(:rules, :facts, :queries, :format, :dump, :limits, :verbosity)
 
     # One query: its text and its bindings, a Hash from Symbol to value.
     Request = Data.define(:text, :bindings)
@@ -69,7 +76,7 @@ module Strata
       in String => text
         stdout.write(text)
         CLEAN
-      in Options => options then check(options, stdout)
+      in Options => options then check(options, stdout:, stderr:)
       end
     rescue UsageError => e
       stderr.write("strata: #{e.message}\n#{USAGE}\n")
@@ -94,6 +101,7 @@ module Strata
       dumped = []
       limits = {}
       dump_all = false
+      verbosity = 0
       answer_format = nil
       shown = nil
       seen = {}
@@ -131,9 +139,12 @@ module Strata
         in "--dump-all" then dump_all = true
         in "--rows" then limits[:rows] = decimal(name, value)
         in "--steps" then limits[:steps] = decimal(name, value)
+        in "--verbose"
+          verbosity += name == "-vv" ? 2 : 1
+          raise UsageError, "--verbose is given more than twice" if verbosity > 2
         end
       end
-      shown || checked_options(rules:, facts:, queries:, dumped:, dump_all:, format: answer_format, limits:)
+      shown || checked_options(rules:, facts:, queries:, dumped:, dump_all:, format: answer_format, limits:, verbosity:)
     end
 
     def decimal(name, text)
@@ -142,7 +153,7 @@ module Strata
       Integer(text, 10)
     end
 
-    def checked_options(rules:, facts:, queries:, dumped:, dump_all:, format:, limits:)
+    def checked_options(rules:, facts:, queries:, dumped:, dump_all:, format:, limits:, verbosity:)
       raise UsageError, "no rules source is given" if rules.empty?
       raise UsageError, "--dump and --dump-all are given together" if dump_all && !dumped.empty?
 
@@ -153,7 +164,7 @@ module Strata
       raise UsageError, "a dump is not given together with a query" if dump && !queries.empty?
 
       requests = queries.map { |text, bindings| Request.new(text:, bindings: read_bindings(bindings)) }
-      Options.new(rules:, facts:, queries: requests, format: format || :text, dump:, limits:)
+      Options.new(rules:, facts:, queries: requests, format: format || :text, dump:, limits:, verbosity:)
     end
 
     # Each NAME=VALUE as a name and its value, one constant read by the
@@ -168,15 +179,16 @@ module Strata
       end
     end
 
-    # Checks the database of the options' files under their limits and
-    # prints its findings, or else what the options ask of its model.
-    # check! does not check again: a database keeps the result of each
-    # Limits value it was checked under.
-    def check(options, stdout)
+    # Checks the database of the options' files under their limits,
+    # prints its statistics as -v asks, and prints its findings, or else
+    # what the options ask of its model. check! does not check again: a
+    # database keeps the result of each Limits value it was checked under.
+    def check(options, stdout:, stderr:)
       limits = Limits.new(**options.limits)
       program = Strata.program(files: options.rules)
       database = program.database(files: options.facts)
       report = database.check(limits:)
+      stderr.write(statistics(report.stats, verbosity: options.verbosity))
       unless report.findings.empty?
         stdout.write(report.to_s)
         return FINDINGS
@@ -186,6 +198,28 @@ module Strata
       stdout.write(output(options, program:, model:))
       CLEAN
     end
+
+    # The lines -v writes, the totals, and those -vv adds, one for each
+    # node and then each constraint (section 10.1); none without -v.
+    def statistics(stats, verbosity:)
+      return "" if verbosity.zero?
+
+      totals = [count(stats.stated, "stated row"), count(stats.rows, "derived row"), count(stats.steps, "step")].join(", ")
+      units = verbosity < 2 ? [] : [*stats.nodes, *stats.constraints].map { unit_line(_1) }
+      [totals, *units].map { "strata: #{_1}\n" }.join
+    end
+
+    # A node's or constraint's line; one not evaluated says how it was not.
+    def unit_line(unit)
+      counts = case unit
+               in Stats::Node[relations:, rows:, steps:]
+                 "node #{relations.join(', ')}: #{count(rows, 'derived row')}, #{count(steps, 'step')}"
+               in Stats::Constraint[label:, steps:] then "constraint #{label}: #{count(steps, 'step')}"
+               end
+      unit.status == :evaluated ? counts : "#{counts}, #{unit.status}"
+    end
+
+    def count(number, noun) = "#{number} #{noun}#{'s' unless number == 1}"
 
     # The answers of every query, or the dump, as one text, so a query
     # that raises leaves nothing written.
@@ -227,7 +261,7 @@ module Strata
     # escaped.
     def tsv_cell(value) = value.is_a?(Integer) ? value.to_s : value.to_s.gsub(/[\\\t\n\r]/, TSV_ESCAPES)
 
-    private_class_method :parse_arguments, :decimal, :checked_options, :read_bindings, :check, :output, :dump, :answers,
-                         :answer_text, :members, :tsv_line, :tsv_cell
+    private_class_method :parse_arguments, :decimal, :checked_options, :read_bindings, :check, :statistics, :unit_line,
+                         :count, :output, :dump, :answers, :answer_text, :members, :tsv_line, :tsv_cell
   end
 end

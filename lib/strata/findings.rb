@@ -105,10 +105,27 @@ module Strata
   FINDING_KINDS = [Violation, Misfit, Dangling, Duplicate, Missing, Restated, Failure].freeze
 
   # What db.check returns (R49, R50): every finding in the order of R52,
-  # and the names of the relations and constraints skipped, by R11.
-  Report = Data.define(:findings, :skipped) do
+  # the names of the relations and constraints skipped, by R11, and the
+  # check's Stats.
+  Report = Data.define(:findings, :skipped, :stats) do
     def to_s = findings.map { "#{_1}\n" }.join
   end
+
+  # What a check counted (docs/design.md section 5.5): the rows the
+  # database states, each once; a Stats::Node for each node and a
+  # Stats::Constraint for each constraint, in the order the check
+  # evaluates them, with the rows and steps each counted toward the
+  # limits of R60; and the totals of those, which are their sums.
+  Stats = Data.define(:stated, :nodes, :constraints) do
+    def rows = nodes.sum(&:rows)
+    def steps = [*nodes, *constraints].sum(&:steps)
+  end
+
+  # One node's or constraint's counts, and its status: :evaluated;
+  # :skipped (R50), counting nothing; or :reused, giving again what an
+  # earlier check of a database it was edited from counted.
+  Stats::Node = Data.define(:relations, :rows, :steps, :status)
+  Stats::Constraint = Data.define(:label, :steps, :status)
 
   # check! on a database with findings (R54): carries them; its message is
   # one line (R53) giving their number and the first.

@@ -10,9 +10,10 @@
 # equals rebuild, runs on random programs, sharing what an edit does not
 # reach (design section 6.2), with its seeded failures: an edit that
 # removes only a row's first statement, a graph hiding one dependency
-# edge, and a graph hiding the domains a node's columns are typed by. It
-# runs again under small limits (R60), where a reused node that does not
-# charge its recorded steps must be caught. The generator's seed is
+# edge, a graph hiding the domains a node's columns are typed by, and a
+# reused node whose statistics lose its steps. It runs again under small
+# limits (R60), where a reused node that does not charge its recorded
+# steps must be caught. The generator's seed is
 # printed with every failure; STRATA_SEED repeats a run.
 
 require "minitest/autorun"
@@ -55,20 +56,38 @@ class StrataStaleDerivedDatabase < Strata::Database
 end
 
 # A test-only evaluator whose reused nodes and constraints charge none of
-# the steps they recorded, and a database checking with it.
+# the steps they recorded, though they keep and report them; and one
+# whose reused nodes and constraints charge their steps but keep and
+# report none.
 class StrataUnchargedStepsEvaluator < Strata::Evaluator
   private
 
-  def reuse(outcome, names) = super(outcome&.with(steps: 0), names)
+  def reuse(outcome, names) = super(outcome&.with(steps: 0), names) && outcome
 end
 
-class StrataUnchargedStepsDatabase < Strata::Database
+class StrataUnreportedStepsEvaluator < Strata::Evaluator
+  private
+
+  def reuse(outcome, names) = super&.with(steps: 0)
+end
+
+# Test-only databases, each checking with its class's EVALUATOR.
+class StrataEvaluatorDatabase < Strata::Database
+
   private
 
   def evaluate(limits)
-    report, _, record = StrataUnchargedStepsEvaluator.new(program, stated, limits:, earlier: @earlier[limits]).call
+    report, _, record = self.class::EVALUATOR.new(program, stated, limits:, earlier: @earlier[limits]).call
     Result.new(report:, model: (Strata::Model.new(program, record.rows, limits:) if report.findings.empty?), record:)
   end
+end
+
+class StrataUnchargedStepsDatabase < StrataEvaluatorDatabase
+  EVALUATOR = StrataUnchargedStepsEvaluator
+end
+
+class StrataUnreportedStepsDatabase < StrataEvaluatorDatabase
+  EVALUATOR = StrataUnreportedStepsEvaluator
 end
 
 # A test-only evaluator naming the nodes it evaluates, so a test can show
@@ -267,9 +286,10 @@ class StrataEditTest < Minitest::Test
   end
 
   # Edit equals rebuild (design section 9): each database checked along a
-  # line of edits checks to the same findings, skipped names and model,
-  # or crosses a limit with the same message and location, as one built
-  # from sources stating the same rows: the facts source with every removed
+  # line of edits checks to the same findings, skipped names, model and
+  # statistics, but for what it marks reused (design section 5.5), or
+  # crosses a limit with the same message and location, as one built from
+  # sources stating the same rows: the facts source with every removed
   # row's lines blanked, then one source for each added row in the order
   # added. The locations of added rows differ by R51, so findings compare
   # with every location after the facts source written as :edited. Column
@@ -382,8 +402,8 @@ class StrataEditTest < Minitest::Test
     program.database(text: [lines.join("\n"), *added])
   end
 
-  # The findings, skipped names and model of a check, or the message and
-  # location of the LimitError it raises. A limit is crossed at a rule or
+  # The findings, skipped names, model and statistics of a check, or the
+  # message and location of the LimitError it raises. A limit is crossed at a rule or
   # a constraint, never at an added row, so its location is compared as
   # it is.
   def outcome(db, limits:, edited_from:)
@@ -392,10 +412,15 @@ class StrataEditTest < Minitest::Test
       finding.with(location: finding.location.source >= edited_from ? :edited : finding.location)
     end
     model = report.findings.empty? ? db.check!(limits:).then { |m| db.program.relations.each_key.map { m.rows(_1).to_a } } : nil
-    [findings, report.skipped, model]
+    [findings, report.skipped, model, unmarked(report.stats)]
   rescue Strata::LimitError => e
     [e.message, e.location]
   end
+
+  # Statistics with each reused node and constraint marked evaluated, as
+  # a fresh check marks it.
+  def unmarked(stats) = stats.with(nodes: stats.nodes.map { evaluated(_1) }, constraints: stats.constraints.map { evaluated(_1) })
+  def evaluated(unit) = unit.status == :reused ? unit.with(status: :evaluated) : unit
 
   # The rows, and the steps, each node and constraint a check of db does
   # not skip counts, in the order the check evaluates them.
@@ -509,6 +534,10 @@ class StrataEditTest < Minitest::Test
     assert_empty disagreeing(Strata::Database, small: true), "seed #{SEED}"
   end
 
+  def test_a_reused_node_whose_statistics_lose_its_steps_is_caught
+    refute_empty disagreeing(StrataUnreportedStepsDatabase), "seed #{SEED}"
+  end
+
   def test_a_reused_node_that_does_not_charge_its_steps_is_caught
     refute_empty disagreeing(StrataUnchargedStepsDatabase, small: true), "seed #{SEED}"
   end
@@ -564,7 +593,8 @@ class StrataEditTest < Minitest::Test
     report, tables, = counting.call
     fresh, = Strata::Evaluator.new(shared, edited.stated, limits: Strata::Limits.new).call
     assert_equal [[:x], [:q], [:r], :wide], counting.evaluated
-    assert_equal fresh, report
+    assert_equal %i[evaluated evaluated evaluated reused reused], report.stats.nodes.map(&:status)
+    assert_equal fresh, report.with(stats: unmarked(report.stats))
     assert_equal [{ a: 1, b: 2 }, { a: 2, b: 2 }], report.findings.map { _1.bindings }
     assert_equal [[1, 1], [1, 2], [2, 1], [2, 2]], tables.fetch(:r).rows.sort
     assert_equal [[1, 1], [1, 2], [2, 1], [2, 2]], tables.fetch(:p).rows.sort

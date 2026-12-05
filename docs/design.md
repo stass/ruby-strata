@@ -261,7 +261,7 @@ keyword arguments; there is no block DSL and no `method_missing`.
 ```ruby
 program = Strata.program(files: ["rules/metadata.dl", "rules/devices.dl"])
 db      = program.database(files: ["documents.dl", "devices.dl"])
-report  = db.check     # => Strata::Report: findings, skipped; never raises for bad facts
+report  = db.check     # => Strata::Report: findings, skipped, stats; never raises for bad facts
 model   = db.check!    # => Strata::Model, or raises Strata::Rejected with the findings
 ```
 
@@ -269,7 +269,7 @@ model   = db.check!    # => Strata::Model, or raises Strata::Rejected with the f
 |---|---|---|
 | `Program` | declarations, rules and constraints: parsed, typed, stratified and planned, once | `Strata.program(files:, text:, statements:)` |
 | `Database` | a program and a set of stated rows | `program.database(files:, text:)` |
-| `Report` | the findings of a database, and the names of what they caused to be skipped | `db.check` |
+| `Report` | the findings of a database, the names of what they caused to be skipped, and what the check counted | `db.check` |
 | `Model` | every relation of a database that has no findings | `db.check!` |
 
 All four are immutable. A model exists only for a database without
@@ -410,6 +410,42 @@ string in a table cannot drive a terminal. A row added from Ruby carries
 the file and line of the call that added it. `check!` raises
 `Strata::Rejected`, whose `findings` are the same values and whose
 message is one line giving their number and the first.
+
+A report also carries `stats`, what its check counted: the stated rows,
+and the rows and steps each node and constraint counted toward the
+limits of R60, so a user can choose `limits:` and find the node or
+constraint that costs the most. `report.stats` is a frozen `Strata::Stats`:
+
+| Method | Is |
+|---|---|
+| `stated` | the rows the database states, each counted once: a statement R22 reports as `Restated` adds none |
+| `nodes` | a `Stats::Node` for each node of the program, in the order every check of it evaluates them: each after the nodes it reads (section 6.1) |
+| `constraints` | a `Stats::Constraint` for each constraint, in the order the check evaluates them, after every node |
+| `rows`, `steps` | the totals, the sums over `nodes` and `constraints`: what the check counted toward `rows:` and `steps:` |
+
+A `Stats::Node` has `relations`, the names of the node's relations;
+`rows`, the rows its rules derived that count toward `rows:`; `steps`;
+and `status`. A `Stats::Constraint` has `label`, `steps` and `status`,
+since a constraint derives no rows. `status` is one of three symbols:
+`:evaluated`; `:skipped` (R50), for one that counted nothing, so its
+`rows` and `steps` are 0; or `:reused`, for one an edited database
+gives again from an earlier check (section 6.2), with the rows and steps
+it counted when it was evaluated, which the check charges to its budget
+again. So the statistics of an edited database equal those of a fresh
+database stating the same rows in the same order, but for `:reused`
+where the fresh one has `:evaluated`. Counting changes nothing a check
+gives, and the counts are not measures of time: a step is R60's unit,
+one candidate row an atom examines. Like R60's counts, the rows and
+steps may depend on the order of statements and literals, through the
+order the planner joins atoms in; the findings, the skipped names and
+the model do not.
+
+The statistics belong to the report. A model does not carry them:
+`db.check` returns the report of the same check whose model `check!`
+returns. A check that crosses a limit raises `LimitError` and returns no
+report, so it gives no statistics; the error names the rule or
+constraint that crossed the limit (R60), and checking again under
+larger limits gives the statistics of the whole check.
 
 ### 5.6 Editing, and how a negative test reads
 
@@ -787,7 +823,7 @@ can fail.
 | naive against semi-naive | random safe, stratified programs give the same model under the semi-naive evaluator and a naive one that reruns every rule until nothing changes | a test-only evaluator that drops one delta join must be caught |
 | indexes | the same programs give the same model with index lookups replaced by scans | a test-only index that omits one row must be caught |
 | order independence | shuffling statements and body literals changes neither the model nor the findings | an unguarded division by a zero in the facts must be a `Failure` in every order |
-| edit equals rebuild | for random edits, `db.with(r).check` equals the check of a database built from scratch with the same rows, under the default limits and under small ones, a crossed limit's message and location included | a test-only edit that removes only a row's first statement, a test-only graph that hides one dependency edge, one that hides the domains typing a node's columns, and a reused node that does not charge its recorded steps must each be caught |
+| edit equals rebuild | for random edits, `db.with(r).check` equals the check of a database built from scratch with the same rows, statistics included but for their `:reused` marks, under the default limits and under small ones, a crossed limit's message and location included | a test-only edit that removes only a row's first statement, a test-only graph that hides one dependency edge, one that hides the domains typing a node's columns, a reused node whose statistics lose its steps, and a reused node that does not charge its recorded steps must each be caught |
 | round trip | `parse(print(tree)) == tree`; `parse(dump(rows)) == rows` | a printer that drops a column must be caught |
 | typing | a program that passes the type check never fails on a value's type | a seeded ill-typed comparison must be refused when the program is built |
 | limits and malformed input | mutated sources raise only `Strata::Error`, and every run ends within its limits | a runaway rule and a cross product must each raise `LimitError` naming the rule |
@@ -824,6 +860,7 @@ strata [options] RULES.dl... [--facts FACTS.dl]...
   -E, --dump-all           write every relation's rows as facts
       --rows N             the rows limit (R60)
       --steps N            the steps limit (R60)
+  -v, --verbose            print check statistics to stderr; -vv in detail
   -h, --help               print this text and exit
   -V, --version            print the version and exit
 ```
@@ -838,9 +875,10 @@ the run (Errors below). It is not loaded by `require "strata"`.
   facts source of the database, in the order given (R2, R23). A rules
   source cannot be passed as facts by mistake: a facts source holding a
   declaration or a rule raises `ParseError` (R2).
-* **Arguments.** The options are the ten listed, each spelled whole: no
-  abbreviation, no grouping of short options. One marked repeatable may
-  be given more than once; another option given twice is a usage
+* **Arguments.** The options are the eleven listed, each spelled whole:
+  no abbreviation, and no grouping of short options but `-vv`, which is
+  `-v` given twice. One marked repeatable may be given more than once,
+  and `-v` once or twice; another option given again is a usage
   mistake, so no value given is overridden unseen. `--help` and
   `--version` are answered once the whole line is read, so an unknown,
   repeated or malformed option elsewhere on it is still reported; the
@@ -863,6 +901,31 @@ the run (Errors below). It is not loaded by `require "strata"`.
   its `to_s` (R53), one a line, in R52's order, and the exit status
   is 1; no query is answered and nothing is dumped. Without findings,
   queries or a dump nothing is printed and the status is 0.
+* **Statistics.** With `-v` the command writes the totals of the
+  report's `stats` (section 5.5) to standard error on one line, once
+  the check completes and before anything else is written; with `-vv`
+  it writes after them one line for each node and then each constraint,
+  in the order of `stats`. Standard output is unchanged, so it stays
+  for findings, answers and dumps. The lines are for people, and their
+  form is fixed:
+
+  ```
+  strata: 4 stated rows, 7 derived rows, 13 steps
+  strata: node e: 0 derived rows, 0 steps
+  strata: node p: 3 derived rows, 3 steps
+  strata: node q: 3 derived rows, 6 steps
+  strata: node s: 0 derived rows, 0 steps
+  strata: node t: 1 derived row, 1 step
+  strata: constraint big: 3 steps
+  ```
+
+  A count of one takes the singular. A node is named by its relations,
+  separated by `, `. The line of a node or constraint that was skipped
+  (R50) ends `, skipped`. The statistics are written whether or not the
+  check has findings; a check that raises, with `LimitError` or any other
+  error, writes none, and its error is the only line on standard error.
+  An error after the check, from a query or a dump, follows the
+  statistics there.
 * **Queries.** Each `--query TEXT` is answered on the model (R58), under
   the same limits (R60), in the order given. Each `--bind NAME=VALUE`
   gives the `--query` before it the keyword `NAME`; `VALUE` is one
@@ -914,7 +977,7 @@ the run (Errors below). It is not loaded by `require "strata"`.
   `strata: ` and followed by the usage line: an unknown option or
   format, a missing or malformed argument, an argument given to an
   option that takes none, an option given twice that is not
-  repeatable, no rules source, `--bind` before any
+  repeatable, `-v` given more than twice, no rules source, `--bind` before any
   `--query` or without a name and `=`, one name bound twice for a
   query, `--format` without `--query`, a dump together with a query, or
   `--dump` with `--dump-all`. `exe/strata` is the boundary of the run:
