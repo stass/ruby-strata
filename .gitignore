@@ -1,0 +1,7 @@
+/pkg/
+/coverage/
+*.gem
+.ruby-version
+Gemfile.lock
+/.claude/worktrees/
+/.claude/settings.local.json
