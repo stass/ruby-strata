@@ -86,9 +86,9 @@ Non-goals:
   7.4 detect mistakes; untrusted input runs under operating-system
   limits.
 * **Compatibility with awklog or any other Datalog.** Strata keeps what
-  serves the tables (stratified negation, typed declarations with `one`,
+  its users need (stratified negation, typed declarations with `one`,
   `lone` and `some per`, labelled constraints, aggregates, exact
-  integers) and drops the rest. Files are not interchangeable.
+  integers) and leaves out the rest. Files are not interchangeable.
 * A builder DSL for rules (section 5.7), and host functions: a rule
   cannot call Ruby. A check that needs Ruby runs in Ruby on the checked
   model, as the checks against `io.json` and the state contract do.
@@ -1020,7 +1020,7 @@ weigh it.
 
 | Risk | Likelihood | What keeps it small |
 |---|---|---|
-| A bespoke language to maintain: its reference, parser and semantics are this project's alone | certain | The language is narrower than awklog's, and section 1 shows the tables need no more: no positional arguments, no undeclared relations, no warnings or strictness flags, no queries in files, no ordering across types, four aggregates, sixteen functions. A feature enters only with a table that needs it, with its reference text and spec cases. The tree prints back to text, so the files can be rewritten mechanically if the language is ever replaced. |
+| A bespoke language to maintain: its reference, parser and semantics are this project's alone | certain | The language stays small: no positional arguments, no undeclared relations, no warnings or strictness flags, no queries in files, no ordering across types, four aggregates, a fixed catalogue of functions. A feature enters only when a user needs it, with its reference text and spec cases. The tree prints back to text, so the files can be rewritten mechanically if the language is ever replaced. |
 | An engine bug accepts a bad table or returns wrong rows | medium at first | Hand-written spec expectations; the properties of section 9; model equality with an independent engine at each of the first user's table switches, and that user's standing guards (its profile-datalog.md section 7). |
 | The engine is slower than estimated | low | E1 measures before anything is adopted; the work per table is small and measured. |
 | The first user's rewrite of its 2,500 lines of rules changes what a check means (section 1) | medium | In the change that ports a table, every constraint's negative case must draw exactly its finding and the loader's model must be equal. |

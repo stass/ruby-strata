@@ -9,8 +9,9 @@ interface and the reasons behind the language are in
 [docs/design.md](docs/design.md); where this
 reference names a Ruby method it is the one that document defines.
 Where it says *the tables*, it means the profile tables of Strata's
-first user (docs/design.md section 1), which settle what the language
-holds.
+first user (docs/design.md section 1), the programs the language was
+designed against. A feature enters the language only when a user needs
+it, with its rule here and its spec cases.
 
 Terms used throughout:
 

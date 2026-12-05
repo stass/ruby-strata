@@ -28,6 +28,3 @@ sections 12, 13 and 14 are sections 10, 11 and 12 here.
   large relation pays it each time; keeping frozen tables with eagerly
   built indexes on the model would remove it. Measure a loader first.
   Component: `lib/strata/query.rb`, `lib/strata/database.rb`.
-* [Low] **Release readiness**, when the owner wants it: README with
-  worked examples, including the `strata` command (design section
-  10.1). Component: `README.md`.
