@@ -84,6 +84,21 @@ module Strata
       last < first ? "" : -text[first - 1, last - first + 1]
     end
 
+    # R37: a value's text. Ruby spells an integer or a symbol in
+    # US-ASCII; the result is UTF-8, as every string a source gives is.
+    def text(value)
+      spelt = value.to_s
+      -spelt.encode(Encoding::UTF_8) if spelt.bytesize <= MAX_STRING
+    end
+
+    # R37: hex and oct. The checks come before the padding, so no width
+    # builds a string over the size limit.
+    def padded_digits(value, width, base)
+      return nil if value.negative? || width.negative? || width > MAX_STRING
+
+      -value.to_s(base).rjust(width, "0").encode(Encoding::UTF_8)
+    end
+
     # Each function gives its result, or nil when it fails (R39).
     FUNCTIONS = {
       "+": ->(a, b) { fit(a + b) },
@@ -92,6 +107,8 @@ module Strata
       "/": ->(a, b) { quotient(a, b) unless b.zero? },
       mod: ->(a, b) { a.remainder(b) unless b.zero? },
       band: ->(a, b) { a & b unless a.negative? || b.negative? },
+      bor: ->(a, b) { a | b unless a.negative? || b.negative? },
+      bxor: ->(a, b) { a ^ b unless a.negative? || b.negative? },
       shl: ->(a, n) { shift_left(a, n) },
       shr: ->(a, n) { (n >= 64 ? 0 : a >> n) unless a.negative? || n.negative? },
       min: ->(a, b) { (a <=> b) <= 0 ? a : b },
@@ -101,7 +118,10 @@ module Strata
       substr: ->(s, p, n) { substring(s, p, n) },
       index: ->(s, t) { s.index(t)&.+(1) || 0 },
       lower: ->(s) { -s.tr("A-Z", "a-z") },
-      upper: ->(s) { -s.tr("a-z", "A-Z") }
+      upper: ->(s) { -s.tr("a-z", "A-Z") },
+      string: ->(v) { text(v) },
+      hex: ->(v, w) { padded_digits(v, w, 16) },
+      oct: ->(v, w) { padded_digits(v, w, 8) }
     }.freeze
 
     COMPARISONS = {

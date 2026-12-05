@@ -10,6 +10,7 @@ require_relative "case"
 module StrataSpec
   BIG = 18_446_744_073_709_551_615 # 2^64 - 1, the largest integer
   LONG = "y" * 40_000
+  NAME = "n" * 65_536 # a symbol name as long as a string may be
 
   EXPRESSION_CASES = [
     Case.new(
@@ -76,6 +77,26 @@ module StrataSpec
       DL
       expect: { rows: { s: [{ r: 0, z: 0, top: 9_223_372_036_854_775_808 }] } }
     ),
+    Case.new(
+      rule: :R35, title: "bor and bxor are the bitwise or and exclusive or",
+      rules: <<~'DL',
+        relation in(a: integer, b: integer).
+        relation out(disj: integer, excl: integer).
+        in(a: 12, b: 10).
+        out(disj: bor(a, b), excl: bxor(a, b)) if in(a:, b:).
+      DL
+      expect: { rows: { out: [{ disj: 14, excl: 6 }] } }
+    ),
+    Case.new(
+      rule: :R35, title: "bor and bxor of 0 and the largest integer",
+      rules: <<~'DL',
+        relation w(x: integer).
+        relation e(o: integer, x: integer, z: integer, n: integer).
+        w(x: 18446744073709551615).
+        e(o: bor(x, 0), x: bxor(x, 1), z: bxor(x, x), n: bor(x - x, 0)) if w(x:).
+      DL
+      expect: { rows: { e: [{ o: BIG, x: BIG - 1, z: 0, n: 0 }] } }
+    ),
 
     Case.new(
       rule: :R36, title: "min and max of two integers or two strings",
@@ -134,11 +155,83 @@ module StrataSpec
       ] } }
     ),
     Case.new(
+      rule: :R37, title: "string gives an integer in decimal, a symbol's name and a string itself",
+      rules: <<~'DL',
+        relation r(id: symbol, n: integer, b: 0..0xffffffffffffffff, t: string).
+        relation txt(id: string, neg: string, zero: string, big: string, least: string, t: string).
+        r(id: :iob, n: -12, b: 0xffffffffffffffff, t: "a\"b").
+        txt(id: string(id), neg: string(n), zero: string(n - n), big: string(b),
+            least: string(0 - b), t: string(t)) if r(id:, n:, b:, t:).
+      DL
+      expect: { rows: { txt: [{
+        id: "iob", neg: "-12", zero: "0", big: "18446744073709551615",
+        least: "-18446744073709551615", t: "a\"b"
+      }] } }
+    ),
+    Case.new(
+      rule: :R37, title: "string lets a rule test the spelling of a symbol",
+      rules: <<~'DL',
+        relation dev(id: symbol).
+        relation io(id: symbol).
+        dev(id: :iob).
+        dev(id: :mem).
+        dev(id: :io).
+        io(id:) if dev(id:), substr(string(id), 1, 2) = "io", length(string(id)) > 2.
+      DL
+      expect: { rows: { io: [{ id: :iob }] } }
+    ),
+    Case.new(
+      rule: :R37, title: "string of a symbol whose name is 65,536 bytes long",
+      rules: "relation s(id: symbol).\nrelation n(len: integer).\n" \
+             "s(id: :#{NAME}).\nn(len: length(string(id))) if s(id:).\n",
+      expect: { rows: { n: [{ len: 65_536 }] } }
+    ),
+    Case.new(
+      rule: :R37, title: "hex pads lower-case digits to the width and never truncates",
+      rules: <<~'DL',
+        relation w(x: integer, b: integer).
+        relation hx(a: string, b: string, c: string, z: string, zz: string, top: string, wide: string).
+        w(x: 255, b: 18446744073709551615).
+        hx(a: hex(x, 4), b: hex(x, 1), c: hex(x, 0), z: hex(x - x, 0), zz: hex(x - x, 3),
+           top: hex(b, 0), wide: hex(b, 20)) if w(x:, b:).
+      DL
+      expect: { rows: { hx: [{
+        a: "00ff", b: "ff", c: "ff", z: "0", zz: "000",
+        top: "ffffffffffffffff", wide: "0000ffffffffffffffff"
+      }] } }
+    ),
+    Case.new(
+      rule: :R37, title: "oct pads octal digits to the width",
+      rules: <<~'DL',
+        relation w(x: integer, b: integer).
+        relation oc(a: string, eight: string, c: string, d: string, z: string, top: string).
+        w(x: 255, b: 18446744073709551615).
+        oc(a: oct(x, 0), eight: oct(8, 0), c: oct(x, 6), d: oct(x, 3), z: oct(x - x, 1),
+           top: oct(b, 0)) if w(x:, b:).
+      DL
+      expect: { rows: { oc: [{
+        a: "377", eight: "10", c: "000377", d: "377", z: "0",
+        top: "1777777777777777777777"
+      }] } }
+    ),
+    Case.new(
+      rule: :R37, title: "hex and oct take a width of 65,536",
+      rules: <<~'DL',
+        relation w(x: integer).
+        relation n(h: integer, o: integer, last: string).
+        w(x: 10).
+        n(h: length(hex(x, 65536)), o: length(oct(x, 65536)), last: substr(hex(x, 65536), 65535, 5))
+            if w(x:).
+      DL
+      expect: { rows: { n: [{ h: 65_536, o: 65_536, last: "0a" }] } }
+    ),
+
+    Case.new(
       rule: :R38, title: "a function outside the catalogue is a program error",
       rules: <<~'DL',
         relation w(x: integer).
-        relation o(s: string).
-        o(s: oct(x)) if w(x:).
+        relation o(n: integer).
+        o(n: bnot(x)) if w(x:).
       DL
       expect: { error: :ProgramError, stage: :program }
     ),
@@ -166,6 +259,51 @@ module StrataSpec
         relation w(x: integer).
         relation o(n: integer).
         o(n: length(x)) if w(x:).
+      DL
+      expect: { error: :ProgramError, stage: :program }
+    ),
+    Case.new(
+      rule: :R38, title: "string with two arguments is a program error",
+      rules: <<~'DL',
+        relation w(x: integer).
+        relation o(s: string).
+        o(s: string(x, x)) if w(x:).
+      DL
+      expect: { error: :ProgramError, stage: :program }
+    ),
+    Case.new(
+      rule: :R38, title: "hex of a string is a program error",
+      rules: <<~'DL',
+        relation t(s: string).
+        relation o(s: string).
+        o(s: hex(s, 2)) if t(s:).
+      DL
+      expect: { error: :ProgramError, stage: :program }
+    ),
+    Case.new(
+      rule: :R38, title: "hex with one argument is a program error",
+      rules: <<~'DL',
+        relation w(x: integer).
+        relation o(s: string).
+        o(s: hex(x)) if w(x:).
+      DL
+      expect: { error: :ProgramError, stage: :program }
+    ),
+    Case.new(
+      rule: :R38, title: "bor of a symbol is a program error",
+      rules: <<~'DL',
+        relation t(id: symbol, n: integer).
+        relation o(n: integer).
+        o(n: bor(id, n)) if t(id:, n:).
+      DL
+      expect: { error: :ProgramError, stage: :program }
+    ),
+    Case.new(
+      rule: :R38, title: "string gives a string, which an integer column refuses",
+      rules: <<~'DL',
+        relation w(x: integer).
+        relation o(n: integer).
+        o(n: string(x)) if w(x:).
       DL
       expect: { error: :ProgramError, stage: :program }
     ),
@@ -248,6 +386,92 @@ module StrataSpec
         s(v: band(x, 3)) if w(x:).
       DL
       expect: { findings: [{ failure: :band, operands: [-1, 3], at: [4, 1] }] }
+    ),
+    Case.new(
+      rule: :R39, title: "bor with a negative operand fails",
+      rules: <<~'DL',
+        relation w(x: integer).
+        relation s(v: integer).
+        w(x: -1).
+        s(v: bor(x, 3)) if w(x:).
+      DL
+      expect: { findings: [{ failure: :bor, operands: [-1, 3], at: [4, 1] }] }
+    ),
+    Case.new(
+      rule: :R39, title: "bxor with a negative second operand fails",
+      rules: <<~'DL',
+        relation w(x: integer).
+        relation s(v: integer).
+        w(x: -1).
+        s(v: bxor(3, x)) if w(x:).
+      DL
+      expect: { findings: [{ failure: :bxor, operands: [3, -1], at: [4, 1] }] }
+    ),
+    Case.new(
+      rule: :R39, title: "hex of a negative value fails",
+      rules: <<~'DL',
+        relation w(x: integer).
+        relation s(v: string).
+        w(x: -1).
+        s(v: hex(x, 2)) if w(x:).
+      DL
+      expect: { findings: [{ failure: :hex, operands: [-1, 2], at: [4, 1] }] }
+    ),
+    Case.new(
+      rule: :R39, title: "oct of a negative value fails",
+      rules: <<~'DL',
+        relation w(x: integer).
+        relation s(v: string).
+        w(x: -8).
+        s(v: oct(x, 0)) if w(x:).
+      DL
+      expect: { findings: [{ failure: :oct, operands: [-8, 0], at: [4, 1] }] }
+    ),
+    Case.new(
+      rule: :R39, title: "hex with a negative width fails",
+      rules: <<~'DL',
+        relation w(x: integer).
+        relation s(v: string).
+        w(x: 0).
+        s(v: hex(x, x - 1)) if w(x:).
+      DL
+      expect: { findings: [{ failure: :hex, operands: [0, -1], at: [4, 1] }] }
+    ),
+    Case.new(
+      rule: :R39, title: "string of a symbol whose name is over 65,536 bytes fails",
+      rules: "relation s(id: symbol).\nrelation t(x: string).\n" \
+             "s(id: :#{NAME}n).\nt(x: string(id)) if s(id:).\n",
+      expect: { findings: [{ failure: :string, operands: [:"#{NAME}n"], at: [4, 1] }] }
+    ),
+    Case.new(
+      rule: :R39, title: "oct with a negative width fails",
+      rules: <<~'DL',
+        relation w(x: integer).
+        relation s(v: string).
+        w(x: 8).
+        s(v: oct(x, 0 - 1)) if w(x:).
+      DL
+      expect: { findings: [{ failure: :oct, operands: [8, -1], at: [4, 1] }] }
+    ),
+    Case.new(
+      rule: :R39, title: "hex with a width above 65,536 fails",
+      rules: <<~'DL',
+        relation w(x: integer).
+        relation s(v: string).
+        w(x: 1).
+        s(v: hex(x, 65537)) if w(x:).
+      DL
+      expect: { findings: [{ failure: :hex, operands: [1, 65_537], at: [4, 1] }] }
+    ),
+    Case.new(
+      rule: :R39, title: "oct with the largest width fails without padding",
+      rules: <<~'DL',
+        relation w(x: integer, n: integer).
+        relation s(v: string).
+        w(x: 1, n: 18446744073709551615).
+        s(v: oct(x, n)) if w(x:, n:).
+      DL
+      expect: { findings: [{ failure: :oct, operands: [1, BIG], at: [4, 1] }] }
     ),
     Case.new(
       rule: :R39, title: "cat past 65,536 bytes fails",

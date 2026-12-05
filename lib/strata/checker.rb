@@ -18,7 +18,7 @@ module Strata
   # Checks one body and, for a rule, its head. Every failure raises a
   # ProgramError at the statement.
   class Checker
-    FUNCTIONS = %i[band shl shr min max length cat substr index lower upper].freeze
+    FUNCTIONS = %i[band bor bxor shl shr min max length cat substr index lower upper string hex oct].freeze
 
     def self.rule(rule, relations) =
       new(relations:, statement: rule, head: rule.head, refuse_single_use: true).call
@@ -305,13 +305,15 @@ module Strata
     def call_type(call, args)
       error("there is no function #{call.function}") unless FUNCTIONS.include?(call.function)
       case [call.function, args]
-      in [:band | :shl | :shr, [:integer, :integer]] then :integer
+      in [:band | :bor | :bxor | :shl | :shr, [:integer, :integer]] then :integer
       in [:min | :max, [type, ^type]] then type
       in [:length, [:string]] then :integer
       in [:cat, [:string, *rest]] if rest.all?(:string) then :string
       in [:substr, [:string, :integer, :integer]] then :string
       in [:index, [:string, :string]] then :integer
       in [:lower | :upper, [:string]] then :string
+      in [:string, [_]] then :string
+      in [:hex | :oct, [:integer, :integer]] then :string
       else error("#{call.function} cannot take (#{args.join(', ')})")
       end
     end

@@ -338,12 +338,14 @@ truncates toward zero: `7 / 2` is `3`, `-7 / 2` is `-3`. `a mod b` is
 `-7 mod 2` is `-1`. Division or `mod` by zero, and any result whose
 magnitude is 2^64 or more, fail (R39). Unary minus never fails.
 
-**R35. Bit functions.** `band(a, b)` is the bitwise and. `shl(a, n)` is
-a * 2^n and `shr(a, n)` is a / 2^n rounded down. A negative operand
-fails (R39), checked first. Then `shl(a, n)` with a > 0 and n >= 64
-fails without shifting, as does any other `shl` result of 2^64 or
-more; `shl(0, n)` is `0`; and `shr(a, n)` with n >= 64 is `0`. So no
-shift count makes a shift slow.
+**R35. Bit functions.** `band(a, b)`, `bor(a, b)` and `bxor(a, b)` are
+the bitwise and, or and exclusive or. `shl(a, n)` is a * 2^n and
+`shr(a, n)` is a / 2^n rounded down. A negative operand fails (R39),
+checked first. Apart from that, `band`, `bor` and `bxor` never fail,
+since two operands below 2^64 give a result below 2^64. For the shifts,
+`shl(a, n)` with a > 0 and n >= 64 fails without shifting, as does any
+other `shl` result of 2^64 or more; `shl(0, n)` is `0`; and `shr(a, n)`
+with n >= 64 is `0`. So no shift count makes a shift slow.
 
 **R36. `min` and `max`.** `min(a, b)` and `max(a, b)` are the lesser and
 the greater of two values of one base type, by R11. They never fail. A
@@ -364,6 +366,21 @@ first being 1.
   if there is none and `1` if t is empty.
 * `lower(s)` and `upper(s)` map the ASCII letters A to Z and a to z to
   lower or upper case and leave every other character as it is.
+* `string(v)` is the text of a value of any base type: for an integer
+  its decimal numeral, with `-` before a negative one (`string(-12)` is
+  `"-12"`); for a symbol its name, without the colon (`string(:iob)` is
+  `"iob"`); for a string the string itself. The base a column prints in
+  (R61) plays no part, since a value in an expression has no column. A
+  result over 65,536 bytes, which only a symbol with a name that long
+  gives, fails (R39), as for `cat`.
+* `hex(v, w)` and `oct(v, w)` are the digits of v in base 16 or 8, the
+  hexadecimal digits a to f in lower case, with no prefix and with zeros
+  on the left to make at least w digits. Zero has the one digit `0`, and
+  a w at or below the number of digits adds none: `hex(255, 4)` is
+  `"00ff"`, `hex(255, 1)` is `"ff"`, `oct(8, 0)` is `"10"` and
+  `hex(0, 0)` is `"0"`. A negative v or w fails (R39), and so does a w
+  above 65,536, whose result would be over 65,536 bytes; both are
+  checked before any digit is written, so no width makes a call slow.
 
 **R38. The function catalogue.** The functions are exactly these; a call
 of any other name, or with another number of arguments, raises
@@ -371,21 +388,24 @@ of any other name, or with another number of arguments, raises
 
 | Function | Arguments | Result | Can fail |
 |---|---|---|---|
-| `band`, `shl`, `shr` | 2 integers | integer | yes |
+| `band`, `bor`, `bxor`, `shl`, `shr` | 2 integers | integer | yes |
 | `min`, `max` | 2 values of one base type | that type | no |
 | `length` | string | integer | no |
 | `cat` | 1 or more strings | string | yes |
 | `substr` | string, integer, integer | string | no |
 | `index` | 2 strings | integer | no |
 | `lower`, `upper` | string | string | no |
+| `string` | integer, symbol or string | string | yes |
+| `hex`, `oct` | 2 integers | string | yes |
 
 ## 7. Failures
 
 **R39. Failing operations.** An operation fails when: `/` or `mod` has a
 zero divisor; `+`, `-`, `*`, `shl` or a `sum` aggregate (R43) gives a
-result of magnitude 2^64 or more; `band`, `shl` or `shr`
-has a negative operand; `shl` has a left operand above 0 and a count of
-64 or more; `cat` gives a string over 65,536 bytes. A
+result of magnitude 2^64 or more; `band`, `bor`, `bxor`, `shl`, `shr`,
+`hex` or `oct` has a negative operand; `shl` has a left operand above 0
+and a count of 64 or more; `cat` or `string` gives a string over 65,536
+bytes; `hex` or `oct` has a width above 65,536. A
 `Failure` finding names the `operation` (`:+`, `:-`, `:*`, `:/`, `:mod`,
 the function's name as a symbol, or `:sum`) and its `operands`: the
 operand values in order, or for `sum` a one-element list holding the
@@ -735,11 +755,12 @@ so the owner can check each one.
 2. `lower` and `upper` change ASCII letters only (R37), so the result
    never depends on the Ruby version's Unicode tables and never changes
    length.
-3. The function catalogue (R38) holds only what the tables call: `oct`
-   and `hex` are left out, since their two uses report a mask in octal,
-   which the design replaces by an octal interval; `bor`, `bxor` and
-   `matches` are left out because no table calls them. Each enters with the first table that
-   needs it. `min` and `max` are also two-argument functions (R36), which the
+3. The function catalogue (R38) holds what the tables call, and five
+   more for rules beyond them: `bor` and `bxor` complete `band`, and
+   `string`, `hex` and `oct` write a value as text. The tables' two uses
+   of awklog's `oct` report a mask in octal, which the design does with
+   an octal interval instead. `matches` is left out, so no function takes
+   a pattern. `min` and `max` are also two-argument functions (R36), which the
    first user's `rules/cadr.dl:199` and `rules/state-image.dl:149` need,
    and `cat` takes one or more arguments (`rules/state-image.dl:101-102`).
 4. A failing expression is judged by "false beats failed" (R40): a
@@ -831,3 +852,20 @@ so the owner can check each one.
 28. A model keeps the limits of the check that made it, and a query counts
     its own steps from zero against them, located in its own source named
     `(query)` (R58, R60); a query takes no limits argument.
+29. The conversion to text is named `string`, after the type it gives,
+    as awklog names its conversions `symbol` and `integer`. It takes all
+    three base types, the identity on a string, so it is well typed
+    whatever its argument holds. It fails only past the string size of
+    R10, which a symbol's name has no bound to keep it under: a name
+    that long is a mistake, and one failure in the function that builds
+    the text costs less than a length bound on every name (R4). An integer
+    converts in decimal whatever column it came from: a value in an
+    expression carries no base, and `hex` and `oct` write the others.
+30. `hex` and `oct` write lower-case digits, as R61 writes `0x` digits,
+    and no prefix, which a rule adds with `cat` (R37). The width pads and
+    never truncates, so no digit is lost. A negative value fails rather
+    than giving a two's complement whose word size would be a choice, and
+    a negative width fails as a bit function's negative operand does.
+    Width 0 is allowed and pads nothing. The width's bound is the string
+    size of R10, the bound every computed string obeys; awklog's narrower
+    bounds of 16 and 22 digits would only refuse harmless fields.

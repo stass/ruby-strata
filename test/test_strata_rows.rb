@@ -182,4 +182,22 @@ class StrataRowsTest < Minitest::Test
     error = assert_raises(Strata::ValueError) { Strata::Limits.new(rows: secret) }
     refute_match(/hunter2/, error.message)
   end
+
+  # string, hex and oct spell their text with Ruby methods that answer in
+  # US-ASCII; a derived row's encoding must not depend on which rule
+  # derived its value first.
+  def test_strings_the_conversions_compute_are_utf8
+    rules = <<~'DL'
+      relation n(v: integer, id: symbol).
+      relation t(s: string).
+      n(v: 255, id: :ff).
+      t(s: string(id)) if n(id:).
+      t(s: hex(v, 0)) if n(v:).
+      t(s: oct(v, 4)) if n(v:).
+      t(s: string(v)) if n(v:).
+    DL
+    texts = Strata.program(text: rules).database.check!.rows(:t).map(&:s)
+    assert_equal [["0377", Encoding::UTF_8], ["255", Encoding::UTF_8], ["ff", Encoding::UTF_8]],
+                 texts.map { [_1, _1.encoding] }
+  end
 end

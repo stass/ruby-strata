@@ -206,12 +206,14 @@ is a misspelt join variable that makes a silent cross product; in a
 `forbid` or a query it is a column of the report or the answer.
 
 **Expressions** are typed: integer arithmetic (`+ - * / mod`, division
-truncating), the bit functions `band shl shr` on non-negative integers,
-`min` and `max` of two values of one base type, and the text functions
-`length cat substr index lower upper`, which count characters; `cat`
-joins one or more strings. A function enters the language only with a
-table that needs it, so the catalogue holds exactly what the tables call;
-the two uses of awklog's `oct` report a mask in octal, which a column
+truncating), the bit functions `band bor bxor shl shr` on non-negative
+integers, `min` and `max` of two values of one base type, the text
+functions `length cat substr index lower upper`, which count characters,
+and `string hex oct`, which write a value as text; `cat` joins one or
+more strings. The catalogue holds what the tables call, `bor` and
+`bxor` to complete `band`, and the conversions a rule beyond the tables
+needs to read an id's spelling or write a number in a base; the tables'
+two uses of awklog's `oct` report a mask in octal, which a column
 declared with an octal interval does instead (section 5.7).
 
 **Aggregates.** `v = count { body }`, `v = sum(x) { body }`, `min(x)`,
@@ -235,8 +237,8 @@ fields with equal counts both add.
   The order of statements and of body literals never changes a run's
   rows.
 * *Failure.* Division by zero, a result outside the integer range, a
-  bit function given a negative operand and a string longer than 65,536
-  bytes are failures (section 6.3). Literals that cannot fail run before
+  bit function, `hex` or `oct` given a negative operand, a `hex` or `oct`
+  width above 65,536 and a string longer than 65,536 bytes are failures (section 6.3). Literals that cannot fail run before
   those that can, so a guard such as `d != 0` protects `n / d` wherever
   it is written.
 
@@ -842,7 +844,7 @@ weigh it.
 
 | Risk | Likelihood | What keeps it small |
 |---|---|---|
-| A bespoke language to maintain: its reference, parser and semantics are this project's alone | certain | The language is narrower than awklog's, and section 1 shows the tables need no more: no positional arguments, no undeclared relations, no warnings or strictness flags, no queries in files, no ordering across types, four aggregates, about fifteen functions. A feature enters only with a table that needs it, with its reference text and spec cases. The tree prints back to text, so the files can be rewritten mechanically if the language is ever replaced. |
+| A bespoke language to maintain: its reference, parser and semantics are this project's alone | certain | The language is narrower than awklog's, and section 1 shows the tables need no more: no positional arguments, no undeclared relations, no warnings or strictness flags, no queries in files, no ordering across types, four aggregates, sixteen functions. A feature enters only with a table that needs it, with its reference text and spec cases. The tree prints back to text, so the files can be rewritten mechanically if the language is ever replaced. |
 | An engine bug accepts a bad table or returns wrong rows | medium at first | Hand-written spec expectations; the properties of section 9; model equality with an independent engine at each of the first user's table switches, and that user's standing guards (its profile-datalog.md section 7). |
 | The engine is slower than estimated | low | E1 measures before anything is adopted; the work per table is small and measured. |
 | The first user's rewrite of its 2,500 lines of rules changes what a check means (section 1) | medium | In the change that ports a table, every constraint's negative case must draw exactly its finding and the loader's model must be equal. |
