@@ -326,7 +326,20 @@ model.find(:register, id: :reg_nope)        # one row, or nil when absent
 apply, and the rows come in the relation's order, so nothing a loader
 builds depends on evaluation order. A `Database` answers the same methods
 for the relations it states, without evaluating anything; that is how a
-test finds the row it edits.
+test finds the row it edits. It states every relation no rule derives,
+and reads each row it states once however often it states it; reading
+from it a relation a rule derives raises `RowError`, since only a model
+knows those rows.
+
+The keywords are a pattern: a row matches when each named column equals
+its value. A relation or column the program does not declare raises
+`ProgramError`, and a value that is not a Strata value (R56) raises
+`ValueError`, so a `nil` from a caller's own lookup cannot quietly match
+nothing. A value of another base type than its column's is no error: it
+equals no value of a model's rows, and in a database it finds a misfit
+row (R20), which a test may want to edit. `fetch` and `find` both want at
+most one row: `find` returns `nil` for none, and both raise `RowError`
+for several, whose message gives their number and the pattern.
 
 ### 5.4 Queries
 
@@ -462,9 +475,9 @@ failure; `find` returns `nil` for "absent", and says so in its name.
 |---|---|---|
 | `SourceError` | a file cannot be read, is larger than the source limit, or is not UTF-8 | the path |
 | `ParseError` | a source or a query is not in the grammar | location |
-| `ProgramError` | a program or query is ill-formed: an unknown relation or column, a relation declared twice, a type clash, an unsafe or once-used variable, recursion through `not` or an aggregate, a facts source stating a relation the rules define | location |
-| `ValueError` | a Ruby value is not a Datalog value, or a row lacks a column | the value |
-| `RowError` | `fetch` finds none or several rows; an edit changes nothing or names a relation facts may not state | the relation and pattern |
+| `ProgramError` | a program, query or read is ill-formed: an unknown relation or column, a relation declared twice, a type clash, an unsafe or once-used variable, recursion through `not` or an aggregate, a facts source stating a relation the rules define | location |
+| `ValueError` | a Ruby value is not a Datalog value, or a row lacks a column; a limit is not a positive `Integer` | the value |
+| `RowError` | `fetch` finds none or several rows, or `find` several; a database is read for a relation a rule derives; an edit changes nothing or names a relation facts may not state | the relation and pattern |
 | `Rejected` | `check!` on a database with findings | the findings |
 | `LimitError` | a run crosses a limit (section 7.4) | the limit and where |
 

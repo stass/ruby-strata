@@ -40,10 +40,30 @@ module Strata
   class ParseError < Error; end
   # An ill-formed program: names, types, safety, stratification.
   class ProgramError < Error; end
-  # A Ruby value that is not a Strata value (R56, R58).
-  class ValueError < Error; end
-  # An edit that changes nothing or names a relation it may not (R55, R57).
-  class RowError < Error; end
+  # A Ruby value the interface cannot take: not a Strata value (R56, R58),
+  # or a limit that is not a positive Integer (R60). value is that value.
+  class ValueError < Error
+    attr_reader :value
+
+    def initialize(text, value:)
+      @value = value
+      super(text)
+    end
+  end
+
+  # A read finding no row or several where it wants one (docs/design.md
+  # section 5.3), or an edit that changes nothing or names a relation it
+  # may not (R55, R57). relation is the relation's name and pattern the
+  # column values the read or edit gave.
+  class RowError < Error
+    attr_reader :relation, :pattern
+
+    def initialize(text, relation:, pattern: {})
+      @relation = relation
+      @pattern = pattern
+      super(text)
+    end
+  end
   # A parsing (R8, R59) or evaluation (R60) limit crossed.
   class LimitError < Error; end
 end

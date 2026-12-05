@@ -8,10 +8,16 @@ require_relative "declarations"
 
 module Strata
   # The runaway guards of R60, given to Database#check: how many rows the
-  # rules may derive and how many steps the check may take.
+  # rules may derive and how many steps the check may take. Each is a
+  # positive Integer; anything else raises ValueError.
   Limits = Data.define(:rows, :steps) do
     def initialize(rows: 2_097_152, steps: 100_000_000)
-      raise ArgumentError, "limits are positive Integers" unless [rows, steps].all? { _1.is_a?(Integer) && _1.positive? }
+      [rows, steps].each do |limit|
+        next if limit.is_a?(Integer) && limit.positive?
+
+        shown = limit.is_a?(Integer) ? limit : "a #{limit.class}"
+        raise ValueError.new("a limit is a positive Integer, not #{shown}", value: limit)
+      end
 
       super
     end

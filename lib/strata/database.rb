@@ -9,6 +9,7 @@ require_relative "program"
 require_relative "findings"
 require_relative "evaluator"
 require_relative "memo"
+require_relative "reading"
 
 module Strata
   # A program and the rows it states (docs/design.md section 5.1):
@@ -16,8 +17,12 @@ module Strata
   # statement order). sources lists every source's name in that order.
   # A database keeps the result of each check it completes, one for each
   # limits value (design section 8), so checking it again, with check or
-  # check!, does not evaluate again.
+  # check!, does not evaluate again. It reads the rows it states as a
+  # model does (Reading), without evaluating anything, for every relation
+  # no rule derives.
   class Database
+    include Reading
+
     attr_reader :program, :stated, :sources
 
     # The database of a program and its facts sources: files, read from
@@ -42,6 +47,7 @@ module Strata
       @stated = stated
       @sources = sources
       @results = Memo.new
+      @sorted = Memo.new
       freeze
     end
 
@@ -66,6 +72,20 @@ module Strata
 
     def result(limits) = @results.fetch(limits) { evaluate(limits) }
 
+    # The distinct rows the database states of a relation, in R11's order.
+    # A relation a rule derives has rows only a model knows.
+    def ordered(relation, pattern)
+      name = relation.name
+      if program.derived?(name)
+        raise RowError.new("#{name} is derived by rules; read it from a model", relation: name, pattern:)
+      end
+
+      @sorted.fetch(name) do
+        distinct = stated.filter_map { _1.values if _1.relation == name }.uniq
+        Order.sort_rows(distinct).freeze
+      end
+    end
+
     def evaluate(limits)
       report, tables = Evaluator.new(program, stated, limits:).call
       return Result.new(report:, model: nil) unless report.findings.empty?
@@ -76,6 +96,8 @@ module Strata
 
   # Every relation's rows of a database without findings, in R11's order.
   class Model
+    include Reading
+
     attr_reader :program
 
     # rows maps each relation's name to its rows in any order; a
@@ -88,11 +110,8 @@ module Strata
       freeze
     end
 
-    # The rows of a relation as row Data, in order.
-    def rows(name)
-      relation = program[name]
-      sorted = @sorted.fetch(name) { Order.sort_rows(@rows.fetch(name)).freeze }
-      sorted.map { relation.row.new(**relation.column_names.zip(_1).to_h) }.each
-    end
+    private
+
+    def ordered(relation, _pattern) = @sorted.fetch(relation.name) { Order.sort_rows(@rows.fetch(relation.name)).freeze }
   end
 end
