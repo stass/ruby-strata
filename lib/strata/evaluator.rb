@@ -12,22 +12,54 @@ module Strata
   # One check of a database (LANGUAGE.md R49 to R52): the stated rows are
   # stored, then the nodes run in the program's order, each to its fixed
   # point and then checked against its declarations, then the
-  # constraints. call returns the report and the tables. An evaluator is
-  # used once; it raises only LimitError (R60). The chains it runs are
-  # compiled on their first use and kept in the program's plans, shared
-  # with every other check of the program, so compile_rule and
-  # compile_constraint read only the program; the check's tables and
-  # budget reach a chain through its run's Plan::Context, and its leaf
-  # through the run as well.
+  # constraints. call returns the report, the tables and the check's
+  # Record. An evaluator is used once; it raises only LimitError (R60).
+  # The chains it runs are the program's, compiled when the program was
+  # built; the check's tables and budget reach a chain through its run's
+  # Plan::Context, and its leaf through the run as well.
+  #
+  # earlier, when given, is the Record of an earlier check of the same
+  # program under the same limits and the relations whose stated rows
+  # changed since (docs/design.md section 6.2). A node or constraint none
+  # of whose relations, or relations it reads, changed or was evaluated
+  # again in this check gives what it gave then: its rows, its findings
+  # and whether it is unclean, its counts charged to the budget. When
+  # those counts do not fit what is left of the budget it is evaluated
+  # again, so a limit is crossed where a fresh check crosses it. Reuse
+  # is exact because evaluating a node reads only the tables of its own
+  # relations and of the relations it reads, and the budget, and changes
+  # only what an Outcome and the Record keep: its findings, whether it is
+  # unclean, its relations' rows and its counts. What else a check keeps
+  # (row origins, domains, pending rows, an aggregate's folds) belongs to
+  # one node, or one constraint, alone.
   #
   # store is the table class, a seam for tests that replace it.
   class Evaluator
-    def initialize(program, stated, limits:, store: Table)
+    # What evaluating one node or constraint gave: its findings, each
+    # with its sort key; whether it is unclean (R50); and the rows and
+    # steps it counted toward the budget (R60).
+    Outcome = Data.define(:findings, :unclean, :rows, :steps)
+
+    # What a check keeps for a later one to reuse: the Outcome of each
+    # node and of each constraint, by index, nil for one skipped; and the
+    # rows of every relation, frozen, in the order the check added them.
+    Record = Data.define(:nodes, :checks, :rows)
+
+    # A Record and the relations whose stated rows changed since its
+    # check, a Hash from name to true. It inspects as its changed names
+    # only: the Record holds rows an edit may have removed.
+    Earlier = Data.define(:record, :changed) do
+      def inspect = "#<#{self.class.name} changed=#{changed.keys.inspect}>"
+    end
+
+    def initialize(program, stated, limits:, earlier: nil, store: Table)
       @program = program
       @budget = Budget.new(limits)
       @tables = program.relations.transform_values { store.new(_1) }
       @context = Plan::Context.of(@tables, @budget)
       @stated = stated
+      @earlier = earlier
+      @changed = earlier ? earlier.changed.dup : {}
       @findings = []
       @unclean = {}
       @skipped = []
@@ -39,23 +71,12 @@ module Strata
 
     def call
       @stated.each { state(_1) }
-      @program.nodes.each { node(_1) }
-      @program.constraints.each_with_index { constraint(_1, _2) }
+      nodes = @program.nodes.each_with_index.map { node(_1, _2) }
+      checks = @program.checks.each_with_index.map { constraint(_1, _2) }
       findings = @findings.sort_by(&:first).map(&:last).freeze
-      [Report.new(findings:, skipped: @skipped.sort.freeze), @tables]
+      record = Record.new(nodes: nodes.freeze, checks: checks.freeze, rows: @tables.transform_values { _1.rows.freeze }.freeze)
+      [Report.new(findings:, skipped: @skipped.sort.freeze), @tables, record]
     end
-
-    # The relations a body reads: its atoms, negated atoms and the atoms
-    # inside its aggregates' braces.
-    def self.relations_of(body) =
-      body.flat_map do |literal|
-        case literal
-        in Syntax::Atom[relation:] then [relation]
-        in Syntax::Negation[atom:] then [atom.relation]
-        in Syntax::Aggregate then relations_of(literal.body)
-        else []
-        end
-      end
 
     private
 
@@ -74,33 +95,77 @@ module Strata
       end
     end
 
-    # R49, R50: a node reading an unclean or skipped relation is skipped;
-    # one that fails reports only its Failure and keeps none of the rows
-    # its last round derived; any other is checked.
-    def node(names)
-      own = names.to_h { [_1, true] }
-      rules = @program.rules.each_with_index.select { |checked, _| own.key?(checked.statement.head.relation) }
-      if reads(names, rules).any? { @unclean.key?(_1) }
-        names.each { @unclean[_1] = true }
-        @skipped.concat(names)
-        return
+    # R49, R50: a node reading an unclean or skipped relation is skipped
+    # and gives nil; any other gives its earlier Outcome when that stands,
+    # else it is evaluated. Every relation of a node not given its earlier
+    # Outcome counts as changed for what reads it.
+    def node(node, index)
+      if node.reads.any? { @unclean.key?(_1) }
+        changed(node.relations)
+        @skipped.concat(node.relations)
+        node.relations.each { @unclean[_1] = true }
+        return nil
       end
-      failure = catch(Plan::FAIL) do
-        fixpoint(rules, own)
-        nil
-      end
-      if failure
-        names.each { @unclean[_1] = true }
-        return failed(failure)
-      end
-
-      names.each { check(@program[_1]) }
-      names.each { @unclean[_1] = true } if names.any? { @unclean.key?(_1) }
+      earlier = earlier_outcome(@earlier&.record&.nodes, index, [*node.relations, *node.reads])
+      outcome = reuse(earlier, node.relations) || evaluate(node)
+      node.relations.each { @unclean[_1] = true } if outcome.unclean
+      outcome
     end
 
-    def reads(names, rules)
-      domains = names.flat_map { |name| @program[name].columns.filter_map { _1.type.relation if _1.type.is_a?(Domain) } }
-      [*domains, *rules.flat_map { |checked, _| Evaluator.relations_of(checked.statement.body) }].uniq - names
+    def changed(names) = names.each { @changed[_1] = true }
+
+    # The Outcome at index of an earlier check's outcomes, when none of the
+    # relations names changed since; nil otherwise.
+    def earlier_outcome(outcomes, index, names)
+      return nil if outcomes.nil? || names.any? { @changed.key?(_1) }
+
+      outcomes[index]
+    end
+
+    # Gives an earlier Outcome, if any, again: charges its counts to the
+    # budget, adds its findings and the earlier check's rows of the
+    # relations names, and returns it. Returns nil, doing nothing, when
+    # there is none or its counts do not fit the budget (Budget#reuse).
+    def reuse(outcome, names)
+      return nil unless outcome && @budget.reuse(rows: outcome.rows, steps: outcome.steps)
+
+      names.each do |name|
+        table = @tables.fetch(name)
+        @earlier.record.rows.fetch(name).each { table.add(_1) }
+      end
+      @findings.concat(outcome.findings)
+      outcome
+    end
+
+    # Runs a node's rules to their fixed point and checks its relations;
+    # one that fails reports only its Failure and keeps none of the rows
+    # its last round derived. Its relations count as changed for what
+    # reads them.
+    def evaluate(node)
+      changed(node.relations)
+      measured(node.relations) do
+        failure = catch(Plan::FAIL) do
+          fixpoint(node)
+          nil
+        end
+        if failure
+          node.relations.each { @unclean[_1] = true }
+          failed(failure)
+        else
+          node.relations.each { check(@program[_1]) }
+        end
+      end
+    end
+
+    # Runs the block and gives its Outcome: the findings it reported,
+    # whether a relation of names is unclean, and what it counted.
+    def measured(names = [])
+      rows, steps = @budget.spent
+      first = @findings.size
+      yield
+      rows_after, steps_after = @budget.spent
+      Outcome.new(findings: @findings[first..].freeze, unclean: names.any? { @unclean.key?(_1) },
+                  rows: rows_after - rows, steps: steps_after - steps)
     end
 
     # A Failure (R40): what a leaf threw, the Failed and its statement.
@@ -113,23 +178,17 @@ module Strata
     def location_of(statement) = statement.is_a?(Syntax::Rule) ? statement.head.at : statement.at
 
     # The semi-naive fixed point of relic specs/design-eval.md: round 0
-    # runs the rules that read no relation of the node; then the first
-    # delta of each relation of the node is the whole of it, and each round
-    # runs a rule's variants. A rule whose positive atoms over the node
-    # are m1 to mk, in text order, has k variants: variant i reads mi's
-    # delta, the old rows of m1 to mi-1 and all rows of the rest, so each
-    # derivation is made exactly once, in the round after its newest row
-    # arrived. A variant whose delta or one of whose old views is empty
-    # derives nothing and is not run; a variant is compiled the first time
-    # it runs. What a round derives is inserted after it, so every view of
-    # a round is fixed while it runs.
-    def fixpoint(rules, own)
-      exits, recursive = rules.partition { |checked, _| member_atoms(checked, own).empty? }
-      exits.each { |checked, index| rule_chain(checked, index).() }
-      members = own.keys.map { @tables.fetch(_1) }
+    # runs the node's exits; then the first delta of each relation of the
+    # node is the whole of it, and each round runs the variants (Node). A
+    # variant whose delta or one of whose old views is empty derives
+    # nothing and is not run. What a round derives is inserted after it,
+    # so every view of a round is fixed while it runs.
+    def fixpoint(node)
+      node.exits.each { runner(_1).() }
+      members = node.relations.map { @tables.fetch(_1) }
       flush
       members.each { _1.delta_start = 0 }
-      variants = recursive.flat_map { |checked, index| variants(checked, index, own) }
+      variants = variants(node)
       loop do
         due = variants.select(&:due?)
         break if due.empty?
@@ -140,42 +199,25 @@ module Strata
       end
     end
 
-    # One variant: a lambda running its chain (compiled on the first run),
-    # the table it reads the delta of and the tables it reads the old rows
-    # of.
-    Variant = Data.define(:run, :reads_delta, :reads_old) do
+    # A variant in this check: a lambda running its chain, its rule's
+    # index, the table it reads the delta of and the tables it reads the
+    # old rows of.
+    Running = Data.define(:run, :rule, :reads_delta, :reads_old) do
       def due? = reads_delta.delta_start < reads_delta.size && reads_old.all? { _1.delta_start.positive? }
     end
 
-    def member_atoms(checked, own) =
-      checked.statement.body.grep(Syntax::Atom).each_with_index.select { |atom, _| own.key?(atom.relation) }.map(&:last)
-
-    def variants(checked, index, own)
-      members = member_atoms(checked, own)
-      atoms = checked.statement.body.grep(Syntax::Atom)
-      members.each_with_index.map do |delta, position|
-        olds = members.take(position)
-        views = { delta => :delta, **olds.to_h { [_1, :old] } }
-        Variant.new(run: lazily { rule_chain(checked, index, views:) },
-                    reads_delta: @tables.fetch(atoms[delta].relation),
-                    reads_old: olds.map { @tables.fetch(atoms[_1].relation) })
+    def variants(node) =
+      node.variants.map do |variant|
+        Running.new(run: runner(variant.compiled), rule: variant.compiled.index,
+                    reads_delta: @tables.fetch(variant.delta), reads_old: variant.olds.map { @tables.fetch(_1) })
       end
-    end
 
-    # A lambda that builds a runner on its first call and runs it on
-    # every call.
-    def lazily(&build)
-      runner = nil
-      -> { (runner ||= build.()).() }
-    end
-
-    # A lambda running one rule (or variant) in this check, gathering what
-    # it derives; the chain is the program's, compiled once and run in
-    # every round. The rule's index and the views name the chain. A
-    # failing binding throws Plan::FAIL with a Plan::Thrown.
-    def rule_chain(checked, index, views: {})
-      plan, chain, head = @program.plans.fetch([:rule, index, views]) { compile_rule(checked, views:) }.deconstruct
-      table = @tables.fetch(checked.statement.head.relation)
+    # A lambda running a compiled rule (or variant) in this check,
+    # gathering what it derives; it is run in every round. A failing
+    # binding throws Plan::FAIL with a Plan::Thrown.
+    def runner(compiled)
+      plan, chain, head, index = compiled.deconstruct
+      table = @tables.fetch(@program.rules.fetch(index).statement.head.relation)
       leaf = lambda do |b, failed|
         plan.fail(failed) if failed
         values = head.map { _1.(b) }
@@ -184,20 +226,6 @@ module Strata
         derived(table, values.freeze, index)
       end
       -> { plan.run(chain, context: @context, leaf:) }
-    end
-
-    # A plan, its chain and, for a rule, the head's column values in
-    # column order. The plan is frozen once compiled, so nothing a check
-    # does can be kept in it.
-    Compiled = Data.define(:plan, :chain, :head)
-
-    def compile_rule(checked, views:)
-      plan = Plan.new(checked, relations: @program.relations)
-      head = checked.statement.head
-      values = @program[head.relation].column_names.map do |column|
-        Expressions.compile(head.args.find { _1.column == column }.value, plan.slot_reader)
-      end
-      Compiled.new(plan:, chain: plan.chain(views:), head: values.freeze).tap { plan.freeze }
     end
 
     # A derived row: the first rule in statement order deriving it locates
@@ -287,16 +315,22 @@ module Strata
       end
     end
 
-    # R47, R48: one Violation for each distinct combination of the
-    # constraint's variables, with the least combination of rows giving
-    # it. The chain is the program's, compiled once (constraint index).
-    def constraint(checked, index)
-      forbid = checked.statement
-      if Evaluator.relations_of(forbid.body).any? { @unclean.key?(_1) }
-        @skipped << forbid.label
-        return
+    # R47, R48, R50: a constraint reading an unclean or skipped relation
+    # is skipped and gives nil; any other gives its earlier Outcome when
+    # that stands, else it is evaluated.
+    def constraint(check, index)
+      if check.reads.any? { @unclean.key?(_1) }
+        @skipped << check.checked.statement.label
+        return nil
       end
-      plan, chain, = @program.plans.fetch([:constraint, index]) { compile_constraint(checked) }.deconstruct
+      reuse(earlier_outcome(@earlier&.record&.checks, index, check.reads), []) || measured { violations(check) }
+    end
+
+    # One Violation for each distinct combination of the constraint's
+    # variables, with the least combination of rows giving it.
+    def violations(check)
+      forbid = check.checked.statement
+      plan, chain, = check.compiled.deconstruct
       names = forbid.body.flat_map { _1.is_a?(Syntax::Aggregate) ? [_1.result.name] : Syntax.variables(_1) }.uniq
       slots = names.map { plan.slot(_1) }
       row_slots = plan.row_slots
@@ -316,11 +350,6 @@ module Strata
 
       bases = names.to_h { [_1, binding_base(forbid, _1)] }.freeze
       found.each { |values, rows| violation(forbid, names, values, rows, bases) }
-    end
-
-    def compile_constraint(checked)
-      plan = Plan.new(checked, relations: @program.relations)
-      Compiled.new(plan:, chain: plan.chain, head: nil).tap { plan.freeze }
     end
 
     def rows_key(rows) = rows.map { Order.row_key(_1) }

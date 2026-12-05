@@ -4,8 +4,8 @@
 
 module Strata
   # Values an immutable object derives from itself on first use and keeps
-  # (docs/design.md section 8): a program's compiled plans, a database's
-  # check results. fetch computes a key's value outside the lock, so two
+  # (docs/design.md section 8): a database's check results, a model's
+  # sorted rows. fetch computes a key's value outside the lock, so two
   # threads asking together may both compute it; the first value stored
   # is the one every fetch returns from then on, and a value is stored only
   # once it is complete. A computation that raises stores nothing.
@@ -21,6 +21,9 @@ module Strata
       value = yield
       @lock.synchronize { @values.fetch(key) { @values[key] = value } }
     end
+
+    # The values stored so far, by key.
+    def to_h = @lock.synchronize { @values.dup }
 
     def inspect = "#<#{self.class}>"
   end

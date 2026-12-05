@@ -519,26 +519,50 @@ finding (section 6.3).
 
 ### 6.2 Sharing after an edit
 
-Each relation's rows are an immutable value, and a node's result is a
-function of the relations it reads. `db.with(row)` copies the one stated
-relation it changes; every other relation is the same object in both
-databases. When the new database is checked, a node none of whose inputs
-changed is not evaluated again: it is the parent's result. Parsing,
-typing and planning belong to the program and are never repeated: a
-rule's or constraint's plan is compiled the first time a check runs it
-and kept by the program, and every check of every database of the
-program runs that one plan. A compiled plan holds nothing of a check;
-the tables it reads, the budget it counts toward (R60) and the
-aggregate results it keeps (R43) belong to the check running it. Whole
-nodes are reused, with no bookkeeping per row; an edit to a relation
-most rules read (a citation, a `fact` row) costs one evaluation without
-parsing, which section 7.3 estimates. A database an edit made does not
-keep the database it was made from: it keeps the check results it can
-reuse, those of the nearest database in its line of edits that has
-them, and the names of the relations its edits changed since. Every
-node reading none of those relations, directly or through the nodes it
-reads, keeps the reused result. So a loop of edits keeps no chain of
-intermediate databases alive.
+A node's result is a function of the relations it reads. `db.with(row)`
+makes a database whose statements differ from its receiver's only in the
+relation of the row. When the new database is checked, a node none of
+whose inputs changed is not evaluated again: it is the earlier result. Parsing,
+typing and planning belong to the program and are never repeated: when
+a program is built it computes, once, each node's relations, rules,
+what the node reads (its edges in the graph of section 6.1) and its
+compiled plans, the exit plans and the semi-naive variants, and each
+constraint's plan; a planning fault is an error of the build, and every
+check of every database of the program runs those plans. A compiled
+plan holds nothing of a check; the tables it reads, the budget it counts
+toward (R60) and the aggregate results it keeps (R43) belong to the
+check running it. Whole nodes are reused, with no bookkeeping per row:
+a check still stores every stated row and copies a reused node's rows
+into its own tables, a cost in proportion to the rows, but runs no rule
+of a reused node. An edit to a relation most rules read (a citation, a
+`fact` row) costs one evaluation without parsing, which section 7.3
+estimates.
+
+A database an edit made does not keep the database it was made from.
+For each `limits:` value it keeps the check result it can reuse, that of
+the nearest database in its line of edits that had completed a check
+under those limits when it was edited, and the names of the
+relations its edits changed since. A check result keeps, for each node
+and constraint, the findings it gave, whether it was unclean, and the
+rows and steps it counted toward the limits, and the rows of every
+relation. A node none of whose relations was changed, and which reads
+none of those relations, directly or through the nodes it reads, gives
+its earlier findings, rows and uncleanness again; every other node is
+evaluated, and its relations count as changed for what reads them. A
+constraint reading no changed relation gives its earlier findings again.
+So a loop of edits keeps no chain of intermediate databases alive, and
+the findings, skips and model are those of a fresh check (section 6.3
+and R50 decide which nodes run, exactly as there). This holds because
+evaluating a node reads only its own relations, the relations it reads
+and the budget, and changes only what a check result keeps of it.
+
+A reused node or constraint counts toward the check's budget the rows
+and steps it counted when it was evaluated. When those counts do not fit
+what is left of the budget, it is evaluated again, so the limit is
+crossed at the rule or constraint where a fresh check crosses it. A
+check of an edited database therefore crosses a limit exactly when a
+fresh database stating the same rows in the same order does, under the
+same limits (R60).
 
 ### 6.3 Findings stop what reads them
 
@@ -599,9 +623,9 @@ once. The lexer and parser are hand-written (recursive descent over
   positions, and a rule with k atoms over its own node runs as k
   variants (variant i reads atom i's new rows, the older rows of the
   atoms before it and all rows of those after it), so each derivation is
-  made exactly once; a round's rows are inserted after it. A variant is
-  compiled the first time a check gives it work, so one whose views stay
-  empty costs nothing. This is the fixed point of relic's evaluation design
+  made exactly once; a round's rows are inserted after it. A variant
+  whose views are empty in a round is not run. This is the fixed point
+  of relic's evaluation design
   (`~/relic`, `specs/design-eval.md`).
 
 ### 7.3 Expected performance (provisional)
@@ -669,12 +693,18 @@ raises `Rejected` with the same findings, without evaluating again. It
 keeps one result for each `limits:` value it completes a check under: a
 check under other limits evaluates again, and a check that crosses a
 limit keeps nothing, so a check's outcome is always that
-of a fresh database with the same rows under the same limits (R60). A
-program keeps its compiled plans the same way. Two threads that ask
-together may both compute a result or a plan; the first one kept is the
-one every later caller gets, and either is equivalent to the other. A
+of a fresh database with the same rows under the same limits (R60),
+whether or not it reuses an earlier check's results (section 6.2). A
+program compiles its plans when it is built and never changes them.
+Two threads that ask together may both compute a result; the first one
+kept is the one every later caller gets, and either is equivalent to the
+other. A
 database keeps every result it completes for its lifetime, so a caller
-that checks one database under many limits values keeps that many. A model
+that checks one database under many limits values keeps that many. A
+result keeps the rows of every relation, whether or not the check had
+findings, for the databases edits of it make (section 6.2); an edited
+database also keeps, for its lifetime, the earlier result it reuses, so
+a checked edited database holds the rows of two checks. A model
 puts a relation's rows in order when they are first read, and keeps
 them. Nothing is promised about Ractors.
 

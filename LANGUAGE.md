@@ -641,7 +641,11 @@ that crossed it. The message names that rule's relation or that
 constraint's label. Whether a check crosses a limit, and which rule or
 constraint it names, may depend on the order of statements and literals
 (R46), since the order of a join and of a node's rules do; a test relies
-only on the counts above as lower bounds.
+only on the counts above as lower bounds. A check that reuses the results of an earlier
+check (docs/design.md section 6.2) counts what the reused work counted
+when it ran, so it crosses a limit, at the same rule or constraint,
+exactly when a check of a fresh database stating the same rows in the
+same order does.
 
 ## 15. Printing
 

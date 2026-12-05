@@ -19,9 +19,11 @@ require_relative "program_generator"
 class StrataNaiveEvaluator < Strata::Evaluator
   private
 
-  def fixpoint(rules, own)
-    chains = rules.map { |checked, index| rule_chain(checked, index) }
-    tables = own.keys.map { @tables.fetch(_1) }
+  def fixpoint(node)
+    chains = node.rules.map do |index|
+      runner(Strata::Compile.rule(@program.rules.fetch(index), index:, relations: @program.relations))
+    end
+    tables = node.relations.map { @tables.fetch(_1) }
     loop do
       before = tables.sum(&:size)
       chains.each(&:call)
@@ -36,23 +38,23 @@ end
 class StrataDroppedDeltaEvaluator < Strata::Evaluator
   private
 
-  def variants(...) = super.then { _1.size > 1 ? _1[0..-2] : _1 }
+  def variants(...) = super.group_by(&:rule).flat_map { |_, list| list.size > 1 ? list[0..-2] : list }
 end
 
-# An evaluator counting the rule chains it compiles, and among them the
-# semi-naive variants.
-class StrataCompileCountingEvaluator < Strata::Evaluator
-  def chains_compiled = @chains_compiled || 0
-  def variants_compiled = @variants_compiled || 0
+# Counts the plans compiled, each by one Plan.new, so a test can show
+# when compiling happens.
+module StrataPlanCounter
+  class << self
+    attr_accessor :count
+  end
+  self.count = 0
 
-  private
-
-  def compile_rule(checked, views:)
-    @chains_compiled = chains_compiled + 1
-    @variants_compiled = variants_compiled + 1 unless views.empty?
+  def new(...)
+    StrataPlanCounter.count += 1
     super
   end
 end
+Strata::Plan.singleton_class.prepend(StrataPlanCounter)
 
 # A table that answers every lookup by scanning its rows.
 class StrataScanTable < Strata::Table
@@ -203,15 +205,18 @@ class TestStrataEval < Minitest::Test
     assert_equal 10_000, limited(text, rows: 1).findings.size
   end
 
-  # Of the four semi-naive variants of the node {r, s}, only the one
-  # reading the delta of r has work: s never holds a row.
-  def test_a_variant_is_compiled_only_when_it_has_work
+  # The node {r, s} has four semi-naive variants, one for each atom over
+  # the node, and no exit; the constraint has its own plan.
+  def test_a_program_compiles_every_plan_when_it_is_built
     text = "relation r(a: integer).\nrelation s(a: integer).\nr(a: 0).\n" \
-           "r(a:) if r(a:), s(a:).\ns(a:) if s(a:), r(a:).\n"
-    database = Strata.program(text:).database
-    evaluator = StrataCompileCountingEvaluator.new(database.program, database.stated, limits: Strata::Limits.new)
-    evaluator.call
-    assert_equal 1, evaluator.variants_compiled
+           "r(a:) if r(a:), s(a:).\ns(a:) if s(a:), r(a:).\nforbid big if r(a:), a > 1.\n"
+    before = StrataPlanCounter.count
+    program = Strata.program(text:)
+    assert_equal 5, StrataPlanCounter.count - before
+    node = program.nodes.find { _1.relations.include?(:r) }
+    assert_equal [[], 4], [node.exits, node.variants.size]
+    assert_equal [[:r], %i[s r], [:s], %i[r s]], node.variants.map { [_1.delta, *_1.olds] }
+    assert_predicate program.checks.first.compiled.plan, :frozen?
   end
 
   def test_a_long_recursive_chain_runs_without_deep_ruby_recursion
@@ -220,22 +225,18 @@ class TestStrataEval < Minitest::Test
     assert_equal 3001, program.database.check!.rows(:r).count
   end
 
-  def counted_check(database)
-    evaluator = StrataCompileCountingEvaluator.new(database.program, database.stated, limits: Strata::Limits.new)
-    evaluator.call
-    evaluator.chains_compiled
-  end
-
-  def test_the_databases_of_one_program_share_its_compiled_rules
+  def test_no_check_compiles_a_plan
     program = Strata.program(text: "relation e(a: integer).\nrelation r(a: integer).\nr(a:) if e(a:).\n" \
-                                   "r(a: b) if r(a:), b = a + 1, b < 5.\n")
-    assert_equal 2, counted_check(program.database(text: "e(a: 1).\n"))
-    assert_equal 0, counted_check(program.database(text: "e(a: 2).\n"))
+                                   "r(a: b) if r(a:), b = a + 1, b < 5.\nforbid big if r(a:), a > 9.\n")
+    before = StrataPlanCounter.count
+    database = program.database(text: "e(a: 1).\n")
+    [database, database.with(program[:e].row.new(a: 2)), program.database(text: "e(a: 3).\n")].each(&:check)
+    assert_equal 0, StrataPlanCounter.count - before
   end
 
-  # Its plans are keyed by the program's own statements, so a program is
-  # never copied with some of them changed.
-  def test_a_program_is_not_copied_with_its_plans
+  # The nodes are derived from the rules, so a program is never copied
+  # with some of them changed.
+  def test_a_program_is_not_copied_with_members_changed
     program = Strata.program(text: "relation e(a: integer).\nrelation r(a: integer).\ne(a: 1).\ne(a: 2).\n" \
                                    "r(a:) if e(a:), a = 1.\nr(a:) if e(a:), a = 2.\n")
     assert_equal [1, 2], program.database.check!.rows(:r).map(&:a)

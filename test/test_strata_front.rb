@@ -99,7 +99,7 @@ class TestStrataFront < Minitest::Test
       a(x:) if b(x:), b(x:).
       b(x:) if a(x:), c(x:).
     DL
-    assert_equal [%i[c], %i[a b], %i[d]], program.nodes.map(&:sort)
+    assert_equal [%i[c], %i[a b], %i[d]], program.nodes.map { _1.relations.sort }
   end
 
   def test_a_quote_in_a_comment_after_a_string_joins_nothing
@@ -175,7 +175,7 @@ class TestStrataFront < Minitest::Test
     rules = (1...n).map { "d#{_1}(x:) if d#{_1 - 1}(x:), d#{_1 - 1}(x:)." }.join("\n")
     assert_equal n, Strata.program(text: "#{decls}\n#{rules}\n").nodes.size
     cycle = "#{rules}\nd0(x:) if d#{n - 1}(x:), d#{n - 1}(x:).\n"
-    assert_equal [n], Strata.program(text: "#{decls}\n#{cycle}").nodes.map(&:size)
+    assert_equal [n], Strata.program(text: "#{decls}\n#{cycle}").nodes.map { _1.relations.size }
     domain_cycle = "relation c0(x: c#{n - 1}).\n" + (1...n).map { "relation c#{_1}(x: c#{_1 - 1})." }.join("\n")
     assert_raises(Strata::ProgramError) { Strata.program(text: domain_cycle) }
   end

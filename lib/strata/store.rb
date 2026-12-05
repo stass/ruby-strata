@@ -31,6 +31,23 @@ module Strata
       crossed(statement, "#{@limits.rows} derived rows") if @rows > @limits.rows
     end
 
+    # The rows and steps counted so far.
+    def spent = [@rows, @steps]
+
+    # Counts the rows and steps an earlier evaluation of a node or
+    # constraint counted (docs/design.md section 6.2) and returns true,
+    # when they stay within the limits. When they do not, counting them
+    # one by one would cross a limit: it counts nothing and returns false,
+    # and the caller evaluates again so the limit is crossed where a
+    # fresh check crosses it.
+    def reuse(rows:, steps:)
+      return false if @rows + rows > @limits.rows || @steps + steps > @limits.steps
+
+      @rows += rows
+      @steps += steps
+      true
+    end
+
     private
 
     def crossed(statement, limit)

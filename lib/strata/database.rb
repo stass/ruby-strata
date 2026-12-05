@@ -19,9 +19,13 @@ module Strata
   # a name (R51, R52), and @edits counts the edits that made it. A
   # database keeps the result of each check it completes, one for each
   # limits value (design section 8), so checking it again, with check or
-  # check!, does not evaluate again. It reads the rows it states as a
-  # model does (Reading), without evaluating anything, for every relation
-  # no rule derives.
+  # check!, does not evaluate again. A database an edit made keeps no
+  # other database. It keeps @earlier: for each limits value, the Record
+  # of an earlier check in its line of edits and the relations its edits
+  # changed since. Its check reuses every node those relations do not
+  # reach (design section 6.2). It reads the
+  # rows it states as a model does (Reading), without evaluating
+  # anything, for every relation no rule derives.
   class Database
     include Reading
 
@@ -44,11 +48,12 @@ module Strata
       new(program, (program.facts + rows).freeze, (program.sources + sources.map(&:name)).freeze)
     end
 
-    def initialize(program, stated, sources, edits: 0)
+    def initialize(program, stated, sources, edits: 0, earlier: {}.freeze)
       @program = program
       @stated = stated
       @sources = sources
       @edits = edits
+      @earlier = earlier
       @results = Memo.new
       @sorted = Memo.new
       @statements = Memo.new
@@ -77,9 +82,10 @@ module Strata
 
     private
 
-    # A completed check: its report and, when it has no findings, its
-    # model; nil otherwise.
-    Result = Data.define(:report, :model)
+    # A completed check: its report; when it has no findings, its model,
+    # nil otherwise; and its Evaluator::Record, for a database an edit of
+    # this one makes to reuse.
+    Result = Data.define(:report, :model, :record)
     private_constant :Result
 
     def result(limits) = @results.fetch(limits) { evaluate(limits) }
@@ -116,7 +122,18 @@ module Strata
         refuse(key, "is given twice") if seen.key?(key)
         seen[key] = Stated.new(relation: key.first, values: key.last, at:)
       end
-      self.class.new(program, [*unstate(stated, gone), *added.values].freeze, sources, edits: @edits + 1)
+      changed = [*removing, *adding].to_h { [_1.first, true] }.freeze
+      self.class.new(program, [*unstate(stated, gone), *added.values].freeze, sources, edits: @edits + 1,
+                                                                                    earlier: earlier_for(changed))
+    end
+
+    # What a database an edit of this one makes reuses, by limits value:
+    # this database's own result, else the one it reuses itself, with the
+    # relations changed since joined by those the edit changes.
+    def earlier_for(changed)
+      inherited = @earlier.transform_values { _1.with(changed: _1.changed.merge(changed).freeze) }
+      own = @results.to_h.transform_values { Evaluator::Earlier.new(record: _1.record, changed:) }
+      inherited.merge(own).freeze
     end
 
     # The key, [relation, values], of a row given to an edit; anything
@@ -166,10 +183,8 @@ module Strata
     end
 
     def evaluate(limits)
-      report, tables = Evaluator.new(program, stated, limits:).call
-      return Result.new(report:, model: nil) unless report.findings.empty?
-
-      Result.new(report:, model: Model.new(program, tables.transform_values(&:rows).freeze))
+      report, _, record = Evaluator.new(program, stated, limits:, earlier: @earlier[limits]).call
+      Result.new(report:, model: (Model.new(program, record.rows) if report.findings.empty?), record:)
     end
   end
 

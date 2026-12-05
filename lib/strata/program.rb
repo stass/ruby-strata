@@ -6,7 +6,7 @@ require_relative "errors"
 require_relative "syntax"
 require_relative "declarations"
 require_relative "checker"
-require_relative "memo"
+require_relative "compile"
 
 module Strata
   # A row a rules source states (R19, R21): the relation, the values in
@@ -17,15 +17,15 @@ module Strata
   # resolved, typed and stratified (docs/design.md section 7.1).
   # relations maps each name to its Relation in declaration order; facts
   # lists the stated rows in statement order (R22); rules and constraints
-  # hold one Checked each; nodes lists the nodes of R44, each a list of
-  # relation names, every node after the nodes it depends on; sources
-  # names the rules sources in order. plans is the Memo of the chains the
-  # evaluator compiles from the rules and constraints, each on its first
-  # use, shared by every database and check of the program (design section
-  # 6.2). Its plans are keyed by the positions of its rules and
-  # constraints, so a program is built only by build and never copied
-  # with members changed.
-  Program = Data.define(:relations, :facts, :rules, :constraints, :nodes, :sources, :plans) do
+  # hold one Checked each; nodes lists the nodes of R44, each a Node with
+  # its compiled chains, every node after the nodes it depends on; checks
+  # holds one compiled Check for each constraint, in statement order;
+  # sources names the rules sources in order. Every chain is compiled
+  # when the program is built and shared by every database and check of
+  # the program (design section 6.2). The nodes and checks are derived
+  # from the rules and constraints, so a program is built only by build
+  # and never copied with members changed.
+  Program = Data.define(:relations, :facts, :rules, :constraints, :nodes, :checks, :sources) do
     # The relation of a name, with its row class (docs/design.md section
     # 5.2); raises ProgramError when no relation has that name.
     def [](name) = relations.fetch(name) { raise ProgramError, "no relation #{name.inspect} is declared" }
@@ -50,9 +50,15 @@ module Strata
       rules = statements.grep(Syntax::Rule).map { Checker.rule(_1, relations) }
       constraints = statements.grep(Syntax::Forbid).map { Checker.constraint(_1, relations) }
       labels(constraints.map(&:statement), relations)
-      nodes = Graph.new(relations, rules).nodes
-      new(relations:, facts:, rules: rules.freeze, constraints: constraints.freeze, nodes:, sources: sources.freeze,
-          plans: Memo.new)
+      graph = Graph.new(relations, rules)
+      by_head = rules.each_with_index.group_by { |checked, _| checked.statement.head.relation }
+      nodes = graph.nodes.map do |names|
+        deriving = names.flat_map { by_head.fetch(_1, []) }.sort_by(&:last)
+        Compile.node(names, reads: graph.reads(names), deriving:, relations:)
+      end
+      checks = constraints.map { Compile.constraint(_1, relations:) }
+      new(relations:, facts:, rules: rules.freeze, constraints: constraints.freeze, nodes: nodes.freeze,
+          checks: checks.freeze, sources: sources.freeze)
     end
 
     # R47: a label names one constraint and no relation.
@@ -124,7 +130,7 @@ module Strata
       @relations = relations
       @rules = rules
       @edges = relations.to_h { |name, relation| [name, relation.columns.filter_map { _1.type.relation if _1.type.is_a?(Domain) }] }
-      rules.each { @edges[_1.statement.head.relation].concat(body_relations(_1.statement.body)) }
+      rules.each { @edges[_1.statement.head.relation].concat(Syntax.relations(_1.statement.body)) }
     end
 
     # The nodes, each after the nodes it depends on; raises when a rule
@@ -136,10 +142,11 @@ module Strata
       components
     end
 
-    private
+    # The relations outside a node that its relations depend on, each
+    # once: its edges to other nodes.
+    def reads(names) = (names.flat_map { @edges.fetch(_1) }.uniq - names).freeze
 
-    def body_relations(body) =
-      body.flat_map { _1.is_a?(Syntax::Aggregate) ? body_relations(_1.body) : [atom_relation(_1)].compact }
+    private
 
     def atom_relation(literal)
       case literal

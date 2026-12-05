@@ -130,6 +130,19 @@ module Strata
       end
     end
 
+    # The relations a body reads, in text order, each as often as it
+    # occurs: its atoms, negated atoms and the atoms inside its
+    # aggregates' braces.
+    def relations(body) =
+      body.flat_map do |literal|
+        case literal
+        in Atom[relation:] then [relation]
+        in Negation[atom:] then [atom.relation]
+        in Aggregate then relations(literal.body)
+        else []
+        end
+      end
+
     # Whether operand prints without parentheses as an operand of binary.
     def tighter?(binary, operand, right:)
       return true unless operand.is_a?(Binary)

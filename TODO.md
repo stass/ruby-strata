@@ -12,20 +12,27 @@ sections 12, 13 and 14 are sections 10, 11 and 12 here.
 
 ## Bugs and debts
 
-* [Low] The evaluator works out what each node reads separately from the
-  program's dependency graph. Component: `lib/strata/evaluator.rb`,
-  `lib/strata/program.rb`.
+* [Medium] **The edit-equals-rebuild property's programs are narrow.**
+  The generator writes no domain columns, no division that can fail, no
+  `some` or `one` clauses and checks under no small limits, so the
+  property would not see a reused node whose evaluation came to touch
+  state outside what a check result keeps (docs/design.md section 6.2).
+  Extend the generator, or add a property comparing edited and fresh
+  checks under random small limits, LimitError message and location
+  included. Component: `test/program_generator.rb`,
+  `test/test_strata_edit.rb`.
+* [Low] **Reused rows are copied.** A check copies each reused node's
+  rows into new tables; on a 2,000-fact, 65-rule program a check reusing
+  every node takes about 10 ms of the 16 ms an edit and its check take.
+  Sharing a reused relation's frozen table (rows, membership and
+  indexes) would remove the copy; measure first. Component:
+  `lib/strata/evaluator.rb`, `lib/strata/store.rb`.
 
 ## Planned features
 
 * [High] **Part 4, the Ruby interface** (docs/design.md sections 5.1-5.8,
-  6.2, 8): sharing unchanged work after an edit (6.2: one graph,
-  recompute only what an edit reaches; relic's reuse of earlier results
-  is a reference), with the edit-equals-rebuild property's second seeded
-  failure, a graph hiding one dependency edge (section 9; an edited
-  database is checked from scratch until then); queries by query string
-  (R58), with the error and location of a query that crosses a limit of
-  R60 decided in the reference (`Budget#crossed` in
+  8): queries by query string (R58), with the error and location of a
+  query that crosses a limit of R60 decided in the reference (`Budget#crossed` in
   `lib/strata/store.rb` names only rules and constraints); `Strata.dump`
   (R61); programs and facts from Ruby values (5.7) and the `statements:`
   argument. The spec runner then runs the 10 cases it skips

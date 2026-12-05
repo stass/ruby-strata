@@ -7,9 +7,11 @@
 # unchanged, an edit that changes nothing is refused, added rows are
 # located at the call and ordered after every source. Expectations are
 # written from the reference. The property of design section 9, edit
-# equals rebuild, runs on random programs with its seeded failure: an
-# edit that removes only a row's first statement. The generator's seed is
-# printed with every failure; STRATA_SEED repeats a run.
+# equals rebuild, runs on random programs, sharing what an edit does not
+# reach (design section 6.2), with its seeded failures: an edit that
+# removes only a row's first statement, and a graph hiding one dependency
+# edge. The generator's seed is printed with every failure; STRATA_SEED
+# repeats a run.
 
 require "minitest/autorun"
 require_relative "../lib/strata"
@@ -42,11 +44,29 @@ class StrataStaleDerivedDatabase < Strata::Database
 
   def evaluate(limits)
     report, tables = Strata::Evaluator.new(program, stated, limits:).call
-    return Result.new(report:, model: nil) unless report.findings.empty?
+    return Result.new(report:, model: nil, record: nil) unless report.findings.empty?
 
     _, stale = Strata::Evaluator.new(program, stated.reject { _1.at.source >= sources.size }, limits:).call
     rows = tables.to_h { |name, table| [name, (program.derived?(name) ? stale.fetch(name) : table).rows] }
-    Result.new(report:, model: Strata::Model.new(program, rows.freeze))
+    Result.new(report:, model: Strata::Model.new(program, rows.freeze), record: nil)
+  end
+end
+
+# A test-only evaluator naming the nodes it evaluates, so a test can show
+# which nodes a check reuses instead.
+class StrataCountingEvaluator < Strata::Evaluator
+  def evaluated = @evaluated ||= []
+
+  private
+
+  def evaluate(node)
+    evaluated << node.relations
+    super
+  end
+
+  def violations(check)
+    evaluated << check.checked.statement.label
+    super
   end
 end
 
@@ -242,12 +262,17 @@ class StrataEditTest < Minitest::Test
 
   # Fixed scenarios each seeded failure shows in: a row stated twice and
   # removed; two misfitting rows added whose order as rows is the reverse
-  # of the order of their edits; a row added that a rule derives from.
+  # of the order of their edits; a row added that a rule derives from;
+  # and one that a rule derives from through another, with a constraint
+  # it violates.
   FIXED = [{ rules: FIXED_RULES, facts: ["e0(a: 1, b: 1).", "e0(a: 1, b: 1).", "e0(a: 2, b: 2)."],
              edits: [[:without, [:e0, 1, 1]]] },
            { rules: FIXED_RULES, facts: ["e1(a: 0, b: 0)."],
              edits: [[:with, [:e1, 2, 5]], [:with, [:e1, 1, 6]]] },
            { rules: "#{FIXED_RULES}relation d(a: integer, b: integer).\nd(a:, b:) if e0(a:, b:).\n",
+             facts: ["e0(a: 1, b: 1)."], edits: [[:with, [:e0, 2, 2]]] },
+           { rules: "#{FIXED_RULES}relation d(a: integer, b: integer).\nrelation d2(a: integer, b: integer).\n" \
+                    "d(a:, b:) if e0(a:, b:).\nd2(a:, b:) if d(a:, b:).\nforbid big if d2(a:, b:), b > 1.\n",
              facts: ["e0(a: 1, b: 1)."], edits: [[:with, [:e0, 2, 2]]] }].freeze
 
   def scenario(seed)
@@ -288,10 +313,17 @@ class StrataEditTest < Minitest::Test
 
   def scenarios = [*Array.new(SCENARIOS) { scenario(SEED + _1) }, *FIXED]
 
+  # The database the edits make. The base and every second database
+  # after it are checked before they are edited, so the last database
+  # reuses the result of its parent or of an earlier one (design section
+  # 6.2).
   def edited(scenario, program, kind)
     row = ->((relation, a, b)) { program[relation].row.new(a:, b:) }
     base = kind.build(program, text: scenario[:facts].join("\n"))
-    scenario[:edits].reduce(base) { |db, (operation, *rows)| db.public_send(operation, *rows.map(&row)) }
+    scenario[:edits].each_with_index.reduce(base) do |db, ((operation, *rows), index)|
+      db.check if index.even?
+      db.public_send(operation, *rows.map(&row))
+    end
   end
 
   # The database stating, from sources, the rows the edits leave.
@@ -316,9 +348,9 @@ class StrataEditTest < Minitest::Test
   # The indexes of the scenarios whose database built by edits, of the
   # class given, checks otherwise than its rebuilt one, or whose edits
   # raise: every edit of a scenario changes something.
-  def disagreeing(kind)
+  def disagreeing(kind, graph: :itself.to_proc)
     scenarios.each_with_index.filter_map do |kase, index|
-      program = Strata.program(text: kase[:rules])
+      program = graph.(Strata.program(text: kase[:rules]))
       edited_from = program.sources.size + 1
       index unless outcome(edited(kase, program, kind), edited_from) == outcome(rebuilt(kase, program), edited_from)
     rescue Strata::RowError
@@ -340,5 +372,86 @@ class StrataEditTest < Minitest::Test
 
   def test_edits_sharing_one_source_position_are_caught
     refute_empty disagreeing(StrataSharedSourceDatabase), "seed #{SEED}"
+  end
+
+  # A test-only program whose graph hides one dependency edge: the last
+  # node reading another node loses its first read, so a check may reuse
+  # it after an edit reaches it.
+  def hiding_an_edge(program)
+    last = program.nodes.rindex { _1.reads.any? }
+    return program unless last
+
+    nodes = program.nodes.dup
+    nodes[last] = nodes[last].with(reads: nodes[last].reads.drop(1).freeze)
+    Strata::Program.new(**program.to_h, nodes: nodes.freeze)
+  end
+
+  def test_a_graph_hiding_a_dependency_edge_is_caught
+    refute_empty disagreeing(Strata::Database, graph: method(:hiding_an_edge)), "seed #{SEED}"
+  end
+
+  SHARED = <<~DL
+    relation x(a: integer).
+    relation q(a: integer, b: integer).
+    relation r(a: integer, b: integer).
+    relation e(a: integer).
+    relation p(a: integer, b: integer).
+    p(a:, b:) if e(a:), e(a: b).
+    q(a:, b:) if x(a:), x(a: b).
+    r(a:, b:) if q(a:, b:).
+    forbid wide if r(a:, b:), b > 1.
+  DL
+
+  def shared = @shared ||= Strata.program(text: SHARED)
+
+  # Of the nodes x, q, r, e and p and the constraint wide, an edit of x
+  # reaches x, q through x, r through q, and wide through r; e and p are
+  # reused.
+  def test_a_node_an_edit_does_not_reach_is_not_evaluated_again
+    base = shared.database(text: "e(a: 1).\ne(a: 2).\nx(a: 1).\n")
+    edited = base.with(shared[:x].row.new(a: 2))
+    _, _, record = Strata::Evaluator.new(shared, base.stated, limits: Strata::Limits.new).call
+    earlier = Strata::Evaluator::Earlier.new(record:, changed: { x: true }.freeze)
+    counting = StrataCountingEvaluator.new(shared, edited.stated, limits: Strata::Limits.new, earlier:)
+    report, tables, = counting.call
+    fresh, = Strata::Evaluator.new(shared, edited.stated, limits: Strata::Limits.new).call
+    assert_equal [[:x], [:q], [:r], :wide], counting.evaluated
+    assert_equal fresh, report
+    assert_equal [{ a: 1, b: 2 }, { a: 2, b: 2 }], report.findings.map { _1.bindings }
+    assert_equal [[1, 1], [1, 2], [2, 1], [2, 2]], tables.fetch(:r).rows.sort
+    assert_equal [[1, 1], [1, 2], [2, 1], [2, 2]], tables.fetch(:p).rows.sort
+  end
+
+  # x, q and r are evaluated before e and p. The base fits the limit;
+  # after the edit q and r count more, the counts p's earlier evaluation
+  # recorded no longer fit, and p crosses the limit as it does in a fresh
+  # database.
+  def assert_limit_crossed_as_fresh(limits)
+    facts = (1..10).map { "e(a: #{_1}).\n" }.join
+    base = shared.database(text: "#{facts}x(a: 1).\n")
+    base.check(limits:)
+    fresh = assert_raises(Strata::LimitError) { shared.database(text: "#{facts}x(a: 1).\nx(a: 2).\n").check(limits:) }
+    reusing = assert_raises(Strata::LimitError) { base.with(shared[:x].row.new(a: 2)).check(limits:) }
+    assert_match(/a rule of p/, fresh.message)
+    assert_equal [fresh.message, fresh.location], [reusing.message, reusing.location]
+  end
+
+  def test_steps_cross_the_limit_as_in_a_fresh_database_when_reused_counts_do_not_fit
+    assert_limit_crossed_as_fresh(Strata::Limits.new(steps: 115))
+  end
+
+  def test_rows_cross_the_limit_as_in_a_fresh_database_when_reused_counts_do_not_fit
+    assert_limit_crossed_as_fresh(Strata::Limits.new(rows: 103))
+  end
+
+  # It keeps no database and does not show the rows of its earlier
+  # check, which may hold a row an edit removed.
+  def test_an_edited_database_keeps_no_database
+    base = shared.database(text: "e(a: 1).\nx(a: 4242).\n")
+    base.check
+    edited = base.without(shared[:x].row.new(a: 4242)).with(shared[:x].row.new(a: 1)).with(shared[:x].row.new(a: 2))
+    refute edited.instance_variables.any? { edited.instance_variable_get(_1).is_a?(Strata::Database) }
+    refute_includes edited.inspect, "4242"
+    assert_equal [[1, 2], [2, 2]], edited.check.findings.map { _1.bindings.values }
   end
 end
