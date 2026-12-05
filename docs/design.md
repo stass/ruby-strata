@@ -266,7 +266,7 @@ model   = db.check!    # => Strata::Model, or raises Strata::Rejected with the f
 | Object | Is | Built by |
 |---|---|---|
 | `Program` | declarations, rules and constraints: parsed, typed, stratified and planned, once | `Strata.program(files:, text:, statements:)` |
-| `Database` | a program and a set of stated rows | `program.database(files:, text:, rows:)` |
+| `Database` | a program and a set of stated rows | `program.database(files:, text:)` |
 | `Report` | the findings of a database, and the names of what they caused to be skipped | `db.check` |
 | `Model` | every relation of a database that has no findings | `db.check!` |
 
@@ -834,6 +834,9 @@ weigh it.
 7. **There is no `db[:relation]`.** `program[:relation]` is the schema and
    its row class; rows are read by `rows`, `fetch` and `find`, so `[]`
    keeps one meaning.
+8. **A database is built from sources only.** `program.database` takes
+   `files:` and `text:`; rows built in Ruby are stated by an edit,
+   `program.database(...).with(*rows)`, located at the call (R51).
 
 ## 12. Risks
 
