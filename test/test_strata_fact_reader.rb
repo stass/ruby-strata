@@ -80,7 +80,8 @@ class StrataFactReaderTest < Minitest::Test
     good = bad.map { _1.sub("- 1", "1") }
     assert_equal %w[a.dl b.dl], PROGRAM.database(text: good, name: %w[a.dl b.dl]).sources.last(2)
     assert_equal %w[(text) (text)], PROGRAM.database(text: good).sources.last(2)
-    assert_raises(ArgumentError) { PROGRAM.database(text: bad, name: %w[a.dl]) }
+    assert_raises(Strata::ValueError) { PROGRAM.database(text: bad, name: %w[a.dl]) }
+    assert_raises(Strata::ValueError) { PROGRAM.database(text: bad, name: nil) }
   end
 
   private

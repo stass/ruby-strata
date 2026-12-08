@@ -556,11 +556,16 @@ keyword. A statement's location is its relation name for a fact, an
 inner fact and a rule head, the keyword for a declaration and a
 constraint. A row added by an edit is located at the file and line of
 the Ruby call that added it, column 0; a source given as text, not as a
-file, has the file name `(text)` or the `name:` given with it, and statements given as Syntax nodes
-(`statements:`) are located in the text they print to, one source named
+file, has the file name `(text)` or the `name:` given with it (a String
+for every text given, or a list of Strings, one for each text; any other
+`name:`, or a list of another length, raises `ValueError`; `name:` names
+texts only, never files; a query is always `(query)`), and statements
+given as Syntax nodes (`statements:`) are located in the text they print to, one source named
 `(statements)` after every other. A `ParseError` carries the location of
 the first token that does not fit, a `ProgramError` that of the
-statement at fault.
+statement at fault. `Error#file`, `Location#file` and `#sources` give a
+name as it was given, bytes unchanged; only messages and `to_s` are
+printable (R53).
 
 **R52. Finding order.** `findings` is sorted by location (source in the
 statement order of R22, then line, then column; rows added by edits come
@@ -614,7 +619,9 @@ its interval, is accepted and becomes a finding (R20).
 **R58. Queries.** `model.query(text, **bindings)` takes a body (R24) as
 text, parses and checks it like a constraint body (variables may occur
 once, R27) and returns its answers. The text is a source of its own
-named `(query)` (R1, R51), holding the body and nothing after it. A
+named `(query)` (R1, R51), holding the body and nothing after it; the
+call takes no `name:`, because a keyword binds the variable of its
+name and a query variable may be called `name`. A
 keyword binds the variable of its name to the given Ruby value, which
 must be a Strata value (`ValueError` otherwise) of the variable's base
 type (`ProgramError` otherwise); a keyword that names no variable of the
@@ -711,7 +718,7 @@ none.
 | `SourceError` | building a program, database or query: a source not UTF-8, holding NUL, or too long | R1, R58 |
 | `ParseError` | building a program, database or query: text outside the grammar | R2 to R9, R19, R21, R25, R32, R41, R46 |
 | `ProgramError` | building a program, database or query: an ill-formed program | R12 to R15, R19, R21, R23 to R30, R38, R42, R45, R46, R47, R58 |
-| `ValueError` | building a row, binding a query keyword or printing a statement's constant: not a Strata value; `Strata.dump` given anything but a row | R56, R58, R61 |
+| `ValueError` | building a row, binding a query keyword or printing a statement's constant: not a Strata value; `Strata.dump` given anything but a row; a source `name:` that is not a String or a list of Strings as long as the texts | R51, R56, R58, R61 |
 | `RowError` | an edit that changes nothing or names a relation it may not; `fetch` finding no row or several | R55, R57 |
 | `Rejected` | `check!` on a database with findings | R54 |
 | `LimitError` | building (R8, R59), checking or querying (R60) past a limit | R8, R59, R60 |

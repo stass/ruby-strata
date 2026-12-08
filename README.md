@@ -109,7 +109,11 @@ A source given as text is named `(text)` in every error and finding it
 produces. `name:` names it, on `Strata.program`, `Strata.database` and
 `program.database`, so a message points where a file's would: a String
 names every text given, and a list of names names a list of texts one by
-one.
+one. It names texts only, never files, which keep their paths, and it is
+a String or a list of Strings: anything else, or a list of another length
+than the texts, raises `Strata::ValueError`. A name is copied when given.
+`error.location.file` and `program.sources` hold a name as given, bytes
+unchanged; only messages and `to_s` are printable.
 
 ```ruby
 begin

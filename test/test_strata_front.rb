@@ -209,6 +209,55 @@ class TestStrataFront < Minitest::Test
     assert_match(/\Ac\.dl:2:1: /, checked.message)
   end
 
+  def test_a_name_is_a_string_or_a_list_of_strings
+    rules = "relation a(x: integer)."
+    [nil, 7, :sym, [nil], ["a.dl", 1]].each do |bad|
+      error = assert_raises(Strata::ValueError, bad.inspect) { Strata.program(text: rules, name: bad) }
+      assert_equal bad.inspect, error.value.inspect
+    end
+    assert_raises(Strata::ValueError) { Strata.parse(rules, name: nil) }
+    assert_raises(Strata::ValueError) { Strata.parse(rules, name: %w[a.dl]) }
+  end
+
+  def test_a_list_of_names_as_long_as_the_texts_is_required
+    rules = ["relation a(x: integer).", "a(x: 1)."]
+    few = assert_raises(Strata::ValueError) { Strata.program(text: rules, name: %w[a.dl]) }
+    assert_equal "1 name for 2 texts", few.message
+    many = assert_raises(Strata::ValueError) { Strata.program(text: rules.first, name: %w[a.dl b.dl]) }
+    assert_equal "2 names for 1 text", many.message
+  end
+
+  def test_a_name_with_control_characters_is_escaped_in_an_error
+    error = assert_raises(Strata::ParseError) { Strata.program(text: "relation a(x: integer).\n\u00e9", name: "r\e]0;x\u00e9\n.dl") }
+    assert error.message.bytes.all? { (0x20..0x7E).cover?(_1) }
+    assert_match(/\Ar\\x1B\]0;x\\xC3\\xA9\\x0A\.dl:2:1: /, error.message)
+    assert_equal "r\e]0;x\u00e9\n.dl", error.location.file
+  end
+
+  def test_files_and_named_text_number_and_name_sources_together
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "decls.dl")
+      File.write(path, "relation a(x: integer).\n")
+      program = Strata.program(files: [path], text: ["a(x: 1).", "a(x: 2)."], name: %w[one.dl two.dl])
+      assert_equal [path, "one.dl", "two.dl"], program.sources
+      error = assert_raises(Strata::ProgramError) { Strata.program(files: [path], text: ["a(x: 1).", "a(y: 2)."], name: %w[one.dl two.dl]) }
+      assert_match(/\Atwo\.dl:1:1: /, error.message)
+      assert_equal 2, error.location.source
+    end
+  end
+
+  def test_a_name_changed_after_the_call_does_not_change_the_program
+    name = +"rules.dl"
+    program = Strata.program(text: "relation a(x: integer).", name:)
+    list = [+"a.dl"]
+    other = Strata.program(text: "relation a(x: integer).", name: list)
+    name << "-changed"
+    list.first << "-changed"
+    assert_equal ["rules.dl"], program.sources
+    assert_equal ["a.dl"], other.sources
+    assert program.sources.all?(&:frozen?)
+  end
+
   def test_a_source_error_names_the_file
     Dir.mktmpdir do |dir|
       path = File.join(dir, "bad.dl")

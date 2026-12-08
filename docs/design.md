@@ -369,6 +369,10 @@ model.query("register(id:, width: w), w > min, not register_io(register: id)", m
      .map { [_1.id, _1.w] }
 ```
 
+A query takes no `name:` for its source, which is always `(query)`: a
+keyword binds the variable of its name, and a query variable may be called
+`name`, so such an option would capture it.
+
 It returns an `Enumerator` of `Data` whose members are the query's
 variables outside aggregate braces that no keyword binds, in order of
 first appearance, one answer for each distinct combination of their
@@ -573,7 +577,7 @@ failure; `find` returns `nil` for "absent", and says so in its name.
 | `SourceError` | a file cannot be read, is larger than the source limit, or is not UTF-8 | the path |
 | `ParseError` | a source or a query is not in the grammar | location |
 | `ProgramError` | a program, query or read is ill-formed: an unknown relation or column, a relation declared twice, a type clash (a query keyword or a pattern value of another base type than its variable or column included), an unsafe or once-used variable, recursion through `not` or an aggregate, a facts source stating a relation the rules define, a statement in `statements:` that is not a statement node or prints to text of another meaning (5.7) | location |
-| `ValueError` | a Ruby value is not a Datalog value, a row lacks a column or names one its relation lacks, an edit is given anything but a row of its program, or `Strata.dump` anything but a row; a limit is not a positive `Integer` | the value, or the column's name |
+| `ValueError` | a Ruby value is not a Datalog value, a row lacks a column or names one its relation lacks, an edit is given anything but a row of its program, or `Strata.dump` anything but a row; a limit is not a positive `Integer`; a source `name:` is not a `String` or a list of `String`s as long as the texts | the value, or the column's name |
 | `RowError` | `fetch` finds none or several rows, or `find` several; a database is read for a relation a rule derives; an edit changes nothing or names a relation facts may not state | the relation and pattern |
 | `Rejected` | `check!` on a database with findings | the findings |
 | `LimitError` | a check or a query crosses a limit (section 7.4) | the limit and where |
