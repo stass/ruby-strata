@@ -267,8 +267,8 @@ model   = db.check!    # => Strata::Model, or raises Strata::Rejected with the f
 
 | Object | Is | Built by |
 |---|---|---|
-| `Program` | declarations, rules and constraints: parsed, typed, stratified and planned, once | `Strata.program(files:, text:, statements:)` |
-| `Database` | a program and a set of stated rows | `program.database(files:, text:)` |
+| `Program` | declarations, rules and constraints: parsed, typed, stratified and planned, once | `Strata.program(files:, text:, name:, statements:)` |
+| `Database` | a program and a set of stated rows | `program.database(files:, text:, name:)` |
 | `Report` | the findings of a database, the names of what they caused to be skipped, and what the check counted | `db.check` |
 | `Model` | every relation of a database that has no findings | `db.check!` |
 

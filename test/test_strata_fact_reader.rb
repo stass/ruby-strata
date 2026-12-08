@@ -71,6 +71,18 @@ class StrataFactReaderTest < Minitest::Test
     assert_equal "(text):1:13: a fact holds constants only", error.message
   end
 
+  def test_a_database_names_its_text_sources_in_errors_and_defaults_to_text
+    bad = ["p(a: :s, b: 1, c: \"x\").", "p(a: :t, b: - 1, c: \"x\")."]
+    named = assert_raises(Strata::ParseError) { PROGRAM.database(text: bad, name: "facts.dl") }
+    assert_equal "facts.dl:1:13: a fact holds constants only", named.message
+    each = assert_raises(Strata::ParseError) { Strata.database(PROGRAM, text: bad, name: %w[a.dl b.dl]) }
+    assert_equal "b.dl:1:13: a fact holds constants only", each.message
+    good = bad.map { _1.sub("- 1", "1") }
+    assert_equal %w[a.dl b.dl], PROGRAM.database(text: good, name: %w[a.dl b.dl]).sources.last(2)
+    assert_equal %w[(text) (text)], PROGRAM.database(text: good).sources.last(2)
+    assert_raises(ArgumentError) { PROGRAM.database(text: bad, name: %w[a.dl]) }
+  end
+
   private
 
   def source(text, order: 0) = Strata::Source.new(name: "f#{order}.dl", text: text.dup.force_encoding(Encoding::UTF_8).freeze, order:)

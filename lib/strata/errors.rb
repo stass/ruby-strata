@@ -4,7 +4,7 @@
 
 module Strata
   # A place in a source: its file name ("(text)" for a source given as
-  # text), a line and column counted from 1 (LANGUAGE.md R3), and the
+  # text, unless it is named), a line and column counted from 1 (LANGUAGE.md R3), and the
   # source's position in statement order (R22), which tells apart sources
   # of one name when findings are sorted (R52). to_s writes the file name
   # printable (R53), so a message quoting a location is ASCII there

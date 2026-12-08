@@ -6,7 +6,7 @@ require_relative "errors"
 
 module Strata
   # A source text that passed R1: valid UTF-8, no NUL, at most MAX_BYTES
-  # long. name is its file path, or "(text)" for a source given as text;
+  # long. name is its file path, or the name given with a source text, "(text)" if none;
   # order is its position among the sources of a database (R22).
   Source = Data.define(:name, :text, :order)
 
@@ -17,6 +17,17 @@ module Strata
     def initialize(name:, text:, order: 0) = super
 
     def self.from_text(text, name: TEXT_NAME) = new(name:, text: checked(text.b, name))
+
+    # The Sources of text given as one String or a list of them. A String
+    # name names every one of them; a list of names names them in order and
+    # must be as long as the list of texts.
+    def self.from_texts(text, name: TEXT_NAME)
+      texts = Array(text)
+      names = name.is_a?(Array) ? name : Array.new(texts.size, name)
+      raise ArgumentError, "#{names.size} names for #{texts.size} texts" unless names.size == texts.size
+
+      texts.zip(names).map { |source, source_name| from_text(source, name: source_name) }
+    end
 
     # The sources with their order, counted from first.
     def self.numbered(sources, first: 0) = sources.each_with_index.map { |source, index| source.with(order: first + index) }

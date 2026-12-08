@@ -197,6 +197,18 @@ class TestStrataFront < Minitest::Test
     assert error.message.bytes.all? { (0x20..0x7E).cover?(_1) }
   end
 
+  def test_a_program_names_its_text_sources_in_errors_and_defaults_to_text
+    text = "relation a(x: integer).\n\u00e9"
+    named = assert_raises(Strata::ParseError) { Strata.program(text:, name: "rules/a.dl") }
+    assert_equal "rules/a.dl:2:1: character \"\\xC3\\xA9\" starts no token", named.message
+    assert_equal "rules/a.dl", named.location.file
+    two = Strata.program(text: ["relation a(x: integer).", "a(x: 1)."], name: %w[rules/a.dl b.dl])
+    assert_equal %w[rules/a.dl b.dl], two.sources
+    assert_equal ["(text)"], Strata.program(text: "relation a(x: integer).").sources
+    checked = assert_raises(Strata::ProgramError) { Strata.program(text: "relation a(x: integer).\na(y: 1).", name: "c.dl") }
+    assert_match(/\Ac\.dl:2:1: /, checked.message)
+  end
+
   def test_a_source_error_names_the_file
     Dir.mktmpdir do |dir|
       path = File.join(dir, "bad.dl")

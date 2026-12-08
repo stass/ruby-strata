@@ -105,6 +105,20 @@ DL
 db = program.database(text: facts)
 ```
 
+A source given as text is named `(text)` in every error and finding it
+produces. `name:` names it, on `Strata.program`, `Strata.database` and
+`program.database`, so a message points where a file's would: a String
+names every text given, and a list of names names a list of texts one by
+one.
+
+```ruby
+begin
+  Strata.program(text: "relation a(x: integer).\na(x: 1", name: "rules/team.dl")
+rescue Strata::ParseError => e
+  e.message  # => "rules/team.dl:2:7: expected ')', found the end of the source"
+end
+```
+
 `db.check` returns a report and never raises for bad facts. `db.check!`
 returns the model, which has every relation with the rows the rules derived,
 or raises `Strata::Rejected` carrying the findings. Reading the model:

@@ -556,7 +556,7 @@ keyword. A statement's location is its relation name for a fact, an
 inner fact and a rule head, the keyword for a declaration and a
 constraint. A row added by an edit is located at the file and line of
 the Ruby call that added it, column 0; a source given as text, not as a
-file, has the file name `(text)`, and statements given as Syntax nodes
+file, has the file name `(text)` or the `name:` given with it, and statements given as Syntax nodes
 (`statements:`) are located in the text they print to, one source named
 `(statements)` after every other. A `ParseError` carries the location of
 the first token that does not fit, a `ProgramError` that of the
@@ -837,8 +837,9 @@ so the owner can check each one.
 23. A query's failing bindings give no answer rather than raising (R58);
     a query has no report to put a `Failure` in.
 24. A row added by an edit is located at its Ruby call's file and line,
-    column 0, a source given as text is named `(text)` and statements
-    given as nodes `(statements)` (R51).
+    column 0, a source given as text is named `(text)`, or
+    by its `name:` when one is given, and statements given as nodes
+    `(statements)` (R51).
 25. A declaration holds at most 256 columns (R59). A row class is
     `Data.define` over the column names, which Ruby takes as arguments,
     and on the Ruby 3.2 floor 200,000 of them overflow the VM stack; 256
