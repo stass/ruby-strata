@@ -272,6 +272,142 @@ module StrataSpec
       rules: "relation a(x: string).\na(x: \"#{'y' * 40_000}\" \"#{'y' * 30_000}\").\n",
       expect: { error: :LimitError, stage: :program }
     ),
+    Case.new(
+      rule: :R8, title: "a text block is raw and loses its closing line's indentation",
+      rules: <<~'DL',
+        relation a(x: string).
+        a(x: """
+            Say "hi", run `ls C:\tmp\n` # not a comment
+              indented ""
+            last
+            """).
+      DL
+      expect: { rows: { a: [{ x: "Say \"hi\", run `ls C:\\tmp\\n` # not a comment\n  indented \"\"\nlast" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "blank body lines are empty and an empty last line ends the value with a line feed",
+      rules: "relation a(x: string).\na(x: \"\"\"  \n  a\n\n\t\t\n      \n  b\n\n  \"\"\").\n",
+      expect: { rows: { a: [{ x: "a\n\n\n\nb\n" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "a closing quote at the line's start keeps every line's indentation",
+      rules: "relation a(x: string).\na(x: \"\"\"\n  a\n\tb\n\"\"\").\n",
+      expect: { rows: { a: [{ x: "  a\n\tb" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "a text block with no body is the empty string",
+      rules: "relation a(x: string).\na(x: \"\"\"\n    \"\"\").\n",
+      expect: { rows: { a: [{ x: "" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "a tab indentation removes tabs and keeps tabs after it",
+      rules: "relation a(x: string).\na(x: \"\"\"\n\t\tx\ty\n\t\t\tz\n\t\t\"\"\").\n",
+      expect: { rows: { a: [{ x: "x\ty\n\tz" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "a CRLF source gives the same text block as an LF one",
+      rules: "relation a(x: string).\r\na(x: \"\"\"\r\n  one\r\n\r\n  two\r\n  \"\"\").\r\n",
+      expect: { rows: { a: [{ x: "one\n\ntwo" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "a carriage return not before a line feed stays in a text block",
+      rules: "relation a(x: string).\na(x: \"\"\"\n  a\rb\n  \"\"\").\n",
+      expect: { rows: { a: [{ x: "a\rb" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "text blocks join with quoted literals across whitespace and comments",
+      rules: <<~'DL',
+        relation a(x: string).
+        a(x: "<" """
+          one
+          """ # between
+          """
+          two
+          """ "\"\"\">").
+      DL
+      expect: { rows: { a: [{ x: "<onetwo\"\"\">" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "a text block reads the same in a facts source",
+      rules: "relation a(k: symbol, x: string).\n",
+      facts: ["a(k: :one, x: \"\"\"\n    line \\ one\n    \"\"\").\na(k: :two, x: \"two\").\n"],
+      expect: { rows: { a: [{ k: :one, x: "line \\ one" }, { k: :two, x: "two" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "a line indented less than the closing quote is a parse error at the first difference",
+      rules: "relation a(x: string).\na(x: \"\"\"\n    ok\n  short\n    \"\"\").\n",
+      expect: { error: :ParseError, stage: :program, at: [4, 3] }
+    ),
+    Case.new(
+      rule: :R8, title: "spaces do not match a tab indentation",
+      rules: "relation a(x: string).\na(x: \"\"\"\n\tok\n    spaces\n\t\"\"\").\n",
+      expect: { error: :ParseError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R8, title: "mixed indentation must match the closing line character by character",
+      rules: "relation a(x: string).\na(x: \"\"\"\n \tok\n\t x\n \t\"\"\").\n",
+      expect: { error: :ParseError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R8, title: "text after an opening triple quote is a parse error at that text",
+      rules: "relation a(x: string).\na(x: \"\"\"  one\n  \"\"\").\n",
+      expect: { error: :ParseError, stage: :program, at: [2, 11] }
+    ),
+    Case.new(
+      rule: :R8, title: "a triple quote inside a body line is a parse error at that quote",
+      rules: "relation a(x: string).\na(x: \"\"\"\n  say \"\"\" no\n  \"\"\").\n",
+      expect: { error: :ParseError, stage: :program, at: [3, 7] }
+    ),
+    Case.new(
+      rule: :R8, title: "a text block without its closing triple quote is a parse error at the opening one",
+      rules: "relation a(x: string).\na(x: \"\"\"\n  open).\n",
+      expect: { error: :ParseError, stage: :program, at: [2, 6] }
+    ),
+    Case.new(
+      rule: :R8, title: "a text block opened at the end of the source is a parse error at its opening quote",
+      rules: "relation a(x: string).\na(x: \"\"\"  ",
+      expect: { error: :ParseError, stage: :program, at: [2, 6] }
+    ),
+    Case.new(
+      rule: :R8, title: "a triple quote that starts a literal always opens a text block",
+      rules: "relation a(x: string).\na(x: \"\"\"x\").\n",
+      expect: { error: :ParseError, stage: :program, at: [2, 9] }
+    ),
+    Case.new(
+      rule: :R8, title: "a closing line may end the source without a line feed",
+      rules: "relation a(x: string).\na(x: \"\"\"\n  b\n  \"\"\").",
+      expect: { rows: { a: [{ x: "b" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "a second text block may open on a closing line",
+      rules: "relation a(x: string).\na(x: \"\"\"\n  a\n  \"\"\" \"\"\"\n  b\n  \"\"\").\n",
+      expect: { rows: { a: [{ x: "ab" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "the first triple quote of the closing line closes the block",
+      rules: "relation a(x: string).\na(x: \"\"\"\n  a\n  \"\"\"\"x\").\n",
+      expect: { rows: { a: [{ x: "ax" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "a raw control character in a text block is a parse error at that character",
+      rules: "relation a(x: string).\na(x: \"\"\"\n  ok\n  \u00e9\e[2J\n  \"\"\").\n",
+      expect: { error: :ParseError, stage: :program, at: [4, 4] }
+    ),
+    Case.new(
+      rule: :R8, title: "tokens after a text block are located on its closing line",
+      rules: "relation a(x: string).\na(x: \"\"\"\n    \u00e9\n    \"\"\" x).\n",
+      expect: { error: :ParseError, stage: :program, at: [4, 9] }
+    ),
+    Case.new(
+      rule: :R8, title: "the 65,536-byte limit counts a text block after its indentation is removed",
+      rules: "relation a(x: string).\na(x: \"\"\"\n        #{'y' * 65_536}\n        \"\"\").\n",
+      expect: { rows: { a: [{ x: "y" * 65_536 }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "the line feeds between a text block's lines count toward the limit",
+      rules: "relation a(x: string).\na(x: \"\"\"\n#{'y' * 32_768}\n#{'y' * 32_768}\n\"\"\").\n",
+      expect: { error: :LimitError, stage: :program }
+    ),
 
     Case.new(
       rule: :R9, title: "two dots form one token between interval bounds",

@@ -182,7 +182,10 @@ columns `C` (a key); `some per c` requires a row for each value of column
 whole relation. Every relation a program names is declared exactly once.
 
 **Values.** A symbol is `:name`; a string is `"text"`, valid UTF-8, with
-adjacent literals joined so prose can span lines; an integer is decimal,
+adjacent literals joined so prose can span lines, or a text block
+between `"""` lines, raw and with its closing line's indentation removed,
+for a paragraph of prose that holds quotes and backslashes (R8); an
+integer is decimal,
 `0x`, `0o` or `0b`, exact, of magnitude below 2^64 (section 11, decision
 2). There is no null.
 
@@ -947,8 +950,8 @@ the run (Errors below). It is not loaded by `require "strata"`.
     writes it, an integer in decimal, since an answer member has no
     column to take a base from. The line is made printable as R53 makes a
     report. A query without answer members writes `()` once when it
-    holds and nothing when it does not. No line of a text block is
-    empty, so the blocks are told apart by the empty lines between them.
+    holds and nothing when it does not. No line of a `text` answer block
+    is empty, so the blocks are told apart by the empty lines between them.
   * `tsv` writes a header line of the answer members' names, then each
     answer on a line, its values in member order separated by one tab:
     an integer in decimal, a symbol as its name without the colon, a
@@ -1019,6 +1022,19 @@ weigh it.
 8. **A database is built from sources only.** `program.database` takes
    `files:` and `text:`; rows built in Ruby are stated by an edit,
    `program.database(...).with(*rows)`, located at the call (R51).
+9. **Prose goes in a raw text block** (R8), for a work tracker whose
+   items each carry a paragraph of markdown with quotes, backticks and
+   backslashes. The closing `"""` sets the indentation removed, as in
+   Swift, so the indentation a fact adds goes (four spaces would make
+markdown a code block), and because one line says it where Java's
+least-indented-line rule
+   makes every line a candidate; indentation compares character by
+   character, so a tab and spaces never pass for each other without a
+   tab-width rule. The block has no escapes at all, so a body cannot hold
+   `"""`: prose that needs one joins a quoted literal (`"\"\"\""`). Left
+   out because no user needs them: escapes and line continuation inside
+   a block, a delimiter of more quotes, trimming trailing spaces, and
+   writing blocks when dumping, since a dump is read by programs.
 
 ## 12. Risks
 

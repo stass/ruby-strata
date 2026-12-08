@@ -89,9 +89,36 @@ a line feed, a tab and a carriage return; a backslash followed by
 anything else raises `ParseError`, and so do a raw line feed inside the
 quotes and a literal with no closing quote. A raw control character other
 than tab and carriage return (U+0001 to U+001F, U+007F) inside the
-quotes raises `ParseError`; every other character stands for itself. String literals separated only by whitespace and comments are
-one string, their texts joined, so prose can span lines. A string value,
-after joining, is at most 65,536 bytes in UTF-8; a longer literal raises
+quotes raises `ParseError`; every other character stands for itself.
+
+A *text block* is a string literal over several lines, written raw: it
+has no escapes, and `\`, `"` and `#` in it stand for themselves. It opens
+with `"""`, which only spaces and tabs may follow on its line. The first
+line after that one to hold `"""` is its closing line: its first `"""`
+closes the block, only spaces and tabs, the block's *indentation*, may
+come before it, and tokens may follow it. The lines between are the
+body. The line feed that ends a line, and a carriage return just before
+it if there is one, are not part of the line. A body line of only
+spaces and tabs stands for an empty line; every other body line must
+begin with exactly the indentation, compared character by character, so
+a tab never matches spaces, and stands for the rest of the line. The
+value is those lines joined by line feeds: the line feeds after the
+opening `"""` and before the closing line are not in it, so an empty
+line before the closing line ends the value with a line feed. A `"""`
+that starts a literal always opens a text block, so `"""x"` is not `""`
+joined with `"x"`. Each of these raises `ParseError` located at a
+character of the source (R3): text after the opening `"""` on its line,
+at its first character; other text before the closing line's first
+`"""`, at that `"""`, so no body holds three quotes in a row; a body
+line that does not begin with the indentation, at its first character
+that differs; and a control character in a body line other than tab and
+carriage return, as in quotes, at that character. A text block with no
+closing line raises `ParseError` at its opening `"""`.
+
+String literals, text blocks among them, separated only by whitespace
+and comments are one string, their texts joined, so prose can span
+lines. A string value, after indentation is removed and literals are
+joined, is at most 65,536 bytes in UTF-8; a longer literal raises
 `LimitError`.
 
 **R9. Punctuation and statements.** The other tokens are `(` `)` `{` `}`
@@ -784,10 +811,12 @@ so the owner can check each one.
    the start of a statement.
 8. A decimal literal with a leading zero is refused (R6), since Ruby
    reads `017` as octal; a negating `-` must touch its literal.
-9. A string literal may not hold a raw line feed or a raw control
-   character other than tab and carriage return, the escapes are exactly
-   `\" \\ \n \t \r` (R8), the five the tables use, and a string from Ruby
-   holds the string values of R10 (R56). So no string value holds NUL
+9. A quoted string literal may not hold a raw line feed or a raw control
+   character other than tab and carriage return, and its escapes are
+   exactly `\" \\ \n \t \r` (R8), the five the tables use; a text block
+   holds raw line feeds but refuses the same control characters and has
+   no escapes; and a string from Ruby holds the string values of R10
+   (R56). So no string value holds NUL
    or a C0 control such as ESC, and `Strata.dump` always writes text
    that parses back. Non-ASCII characters, C1 controls included, are
    values; a report escapes them (R53), `Strata.dump` writes them as

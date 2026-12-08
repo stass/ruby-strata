@@ -23,10 +23,13 @@ class StrataFactReaderTest < Minitest::Test
   RUNS = 400
   COLUMNS = { p: %w[a b c], q: %w[k v] }.freeze
   VALUES = [":s", ":s_1", "0", "42", "0x1F", "0o17", "0b101", "-3", "-0x10", '"text"', '"a\\"b\\\\"',
-            '"x\\n\\t\\r"', "\"\u00e9\"", '"j" "oined"', "\"j\" # c\n \"x\"", "18446744073709551615"].freeze
+            '"x\\n\\t\\r"', "\"\u00e9\"", '"j" "oined"', "\"j\" # c\n \"x\"", "18446744073709551615",
+            "\"\"\"\n  t \\\\ \"q\" # x\n\n  \"\"\"", "\"\"\"\r\n  a\r\n  \"\"\" \"j\""].freeze
   # Values a fact may not hold, each close to one it may.
   MALFORMED = ["- 3", "--3", "-\n3", "1+2", "(1)", "x", "-:s", "0x", "0b2", "01", "12a", "18446744073709551616",
-               '"\q"', '"open', "\"a\nb\"", "\"\x01\"", "\"#{'x' * 65_537}\"", ":", "if"].freeze
+               '"\q"', '"open',
+               "\"\"\"\n x\n  \"\"\"", "\"\"\" x\n\"\"\"", "\"\"\"\n  y \"\"\"\n\"\"\"", "\"\"\"\n  open",
+               "\"a\nb\"", "\"\x01\"", "\"#{'x' * 65_537}\"", ":", "if"].freeze
   # Text a plain fact never holds, or holds elsewhere.
   JUNK = [*MALFORMED, "not", "mod", "..", ".", "{", "}", ",", ")", "(", "\u00e9", "%", "relation", "r(", "a:", "A",
           "z:", "p", "q", "-", "a::s"].freeze
