@@ -227,7 +227,7 @@ fetching pinned sources is a separate, explicit tool step.
   affected tests (`ruby -Ilib test/test_strata_eval.rb -n /pattern/`). Run
   the full suite once, last, on the tree about to be committed: `rake
   check` (the suite and the ASCII check) on Ruby 3.2, the floor
-  (`PATH=/usr/local/opt/ruby@3.2/bin:$PATH rake check`), and on the
+  (`PATH=/opt/homebrew/opt/ruby@3.2/bin:$PATH rake check`), and on the
   current Ruby. After a later test-only edit, rerun only the affected test;
   a comment or documentation edit needs no rerun. Briefs to subagents and
   external reviewers state this rule.
@@ -259,12 +259,11 @@ fetching pinned sources is a separate, explicit tool step.
   - Address every CRITICAL and HIGH finding before committing. Note MEDIUM
     findings in `TODO.md` or the commit message if not fixed.
 * Each work package also receives an external, read-only review run
-  with `aireview` (`~/aireview`; `aireview -r BASE OUTPUT PROMPT-FILE`
-  inside the checkout): Codex `gpt-6.1-sol` at reasoning effort `xhigh`
-  first, switching to zai `zai-coding-plan/glm-5.3` with `--variant max`,
-  with a warning, only when Codex is out of quota, rate limited, or
-  refused by its content filter. The review output names the reviewer
-  used. This supplements the required code-review subagent and covers the
+  with the Codex CLI, model `gpt-6.2-sol` at reasoning effort `xhigh`,
+  inside the checkout:
+  `codex exec -m gpt-6.2-sol -s read-only -c model_reasoning_effort=xhigh
+  -o OUTPUT - < PROMPT-FILE`, the prompt naming the commit range. The
+  review output names the reviewer used. This supplements the required code-review subagent and covers the
   same correctness, design, security/information-leak, and readability
   criteria. Its sandbox cannot run the suite: run it yourself and give the
   reviewer the results. Re-review substantive fixes before committing the
