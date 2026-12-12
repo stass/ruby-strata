@@ -225,6 +225,103 @@ module StrataSpec
       DL
       expect: { rows: { n: [{ h: 65_536, o: 65_536, last: "0a" }] } }
     ),
+    Case.new(
+      rule: :R37, title: "symbol gives the symbol of a lower-case, a mixed-case and a capitalised spelling",
+      rules: <<~'DL',
+        relation t(s: string).
+        relation sym(s: string, v: symbol, ok: integer).
+        t(s: "abc").
+        t(s: "hasOwnProperty").
+        t(s: "Has").
+        t(s: "x_9").
+        t(s: "if").
+        sym(s:, v: symbol(s), ok: is_symbol(s)) if t(s:).
+      DL
+      expect: { rows: { sym: [
+        { s: "Has", v: :Has, ok: 1 },
+        { s: "abc", v: :abc, ok: 1 },
+        { s: "hasOwnProperty", v: :hasOwnProperty, ok: 1 },
+        { s: "if", v: :if, ok: 1 },
+        { s: "x_9", v: :x_9, ok: 1 }
+      ] } }
+    ),
+    Case.new(
+      rule: :R37, title: "is_symbol is 0 for a text that spells no symbol",
+      # An interpolating heredoc, unlike the others, so that a Ruby escape
+      # puts an e-acute in the source while this file stays ASCII; "a\\n" then
+      # reaches the source as the R8 escape for a line feed.
+      rules: <<~DL,
+        relation t(s: string).
+        relation f(s: string, ok: integer).
+        t(s: "").
+        t(s: "1a").
+        t(s: "a b").
+        t(s: ":a").
+        t(s: "_a").
+        t(s: "a-b").
+        t(s: "a\\n").
+        t(s: "\u00e9").
+        f(s:, ok: is_symbol(s)) if t(s:).
+      DL
+      expect: { rows: { f: [
+        { s: "", ok: 0 }, { s: "1a", ok: 0 }, { s: ":a", ok: 0 }, { s: "_a", ok: 0 },
+        { s: "a\n", ok: 0 }, { s: "a b", ok: 0 }, { s: "a-b", ok: 0 }, { s: "\u00e9", ok: 0 }
+      ] } }
+    ),
+    Case.new(
+      rule: :R37, title: "symbol inverts string on symbols",
+      rules: <<~'DL',
+        relation s(x: symbol).
+        relation back(x: symbol, y: symbol).
+        relation same(x: symbol).
+        s(x: :hasOwnProperty).
+        s(x: :if).
+        s(x: :Z9).
+        back(x:, y: symbol(string(x))) if s(x:).
+        same(x:) if s(x:), symbol(string(x)) = x.
+      DL
+      expect: { rows: {
+        back: [{ x: :Z9, y: :Z9 }, { x: :hasOwnProperty, y: :hasOwnProperty }, { x: :if, y: :if }],
+        same: [{ x: :Z9 }, { x: :hasOwnProperty }, { x: :if }]
+      } }
+    ),
+    Case.new(
+      rule: :R37, title: "symbol inverts string on a symbol whose name is 65,536 bytes long",
+      rules: "relation s(x: symbol).\nrelation same(x: symbol).\n" \
+             "s(x: :#{NAME}).\nsame(x:) if s(x:), symbol(string(x)) = x.\n",
+      expect: { rows: { same: [{ x: NAME.to_sym }] } }
+    ),
+    Case.new(
+      rule: :R37, title: "a symbol whose name is over 65,536 bytes has no text for symbol to invert",
+      rules: "relation s(x: symbol).\nrelation same(x: symbol).\n" \
+             "s(x: :#{NAME}n).\nsame(x:) if s(x:), symbol(string(x)) = x.\n",
+      expect: { findings: [{ failure: :string, operands: [:"#{NAME}n"] }] }
+    ),
+    Case.new(
+      rule: :R37, title: "a symbol made by symbol in a head is checked against its domain",
+      rules: <<~'DL',
+        relation member(name: symbol).
+        relation use(m: member).
+        relation w(s: string).
+        member(name: :toString).
+        w(s: "toString").
+        w(s: "valueOf").
+        use(m: symbol(s)) if w(s:).
+      DL
+      expect: { findings: [{ dangling: [:use, { m: :valueOf }], column: :m }] }
+    ),
+    Case.new(
+      rule: :R37, title: "a symbol made by symbol in a head joins its domain",
+      rules: <<~'DL',
+        relation member(name: symbol).
+        relation use(m: member).
+        relation w(s: string).
+        member(name: :toString).
+        w(s: "toString").
+        use(m: symbol(s)) if w(s:).
+      DL
+      expect: { rows: { use: [{ m: :toString }] } }
+    ),
 
     Case.new(
       rule: :R38, title: "a function outside the catalogue is a program error",
@@ -313,6 +410,42 @@ module StrataSpec
         relation w(x: integer).
         relation o(n: integer).
         o(n: min(x)) if w(x:).
+      DL
+      expect: { error: :ProgramError, stage: :program }
+    ),
+    Case.new(
+      rule: :R38, title: "symbol of an integer is a program error",
+      rules: <<~'DL',
+        relation w(x: integer).
+        relation o(v: symbol).
+        o(v: symbol(x)) if w(x:).
+      DL
+      expect: { error: :ProgramError, stage: :program }
+    ),
+    Case.new(
+      rule: :R38, title: "symbol of a symbol is a program error",
+      rules: <<~'DL',
+        relation w(x: symbol).
+        relation o(v: symbol).
+        o(v: symbol(x)) if w(x:).
+      DL
+      expect: { error: :ProgramError, stage: :program }
+    ),
+    Case.new(
+      rule: :R38, title: "is_symbol of a symbol is a program error",
+      rules: <<~'DL',
+        relation w(x: symbol).
+        relation o(n: integer).
+        o(n: is_symbol(x)) if w(x:).
+      DL
+      expect: { error: :ProgramError, stage: :program }
+    ),
+    Case.new(
+      rule: :R38, title: "symbol gives a symbol, which a string column refuses",
+      rules: <<~'DL',
+        relation w(s: string).
+        relation o(t: string).
+        o(t: symbol(s)) if w(s:).
       DL
       expect: { error: :ProgramError, stage: :program }
     ),
@@ -489,6 +622,58 @@ module StrataSpec
         total(n:) if n = sum(x) { v(n: x) }.
       DL
       expect: { findings: [{ failure: :sum, operands: [BIG + 1], at: [5, 1] }] }
+    ),
+    Case.new(
+      rule: :R39, title: "symbol of the empty string fails",
+      rules: <<~'DL',
+        relation w(s: string).
+        relation o(v: symbol).
+        w(s: "").
+        o(v: symbol(s)) if w(s:).
+      DL
+      expect: { findings: [{ failure: :symbol, operands: [""] }] }
+    ),
+    Case.new(
+      rule: :R39, title: "symbol of a text starting with a digit fails",
+      rules: <<~'DL',
+        relation w(s: string).
+        relation o(v: symbol).
+        w(s: "1a").
+        o(v: symbol(s)) if w(s:).
+      DL
+      expect: { findings: [{ failure: :symbol, operands: ["1a"] }] }
+    ),
+    Case.new(
+      rule: :R39, title: "symbol of a text holding a space fails",
+      rules: <<~'DL',
+        relation w(s: string).
+        relation o(v: symbol).
+        w(s: "a b").
+        o(v: symbol(s)) if w(s:).
+      DL
+      expect: { findings: [{ failure: :symbol, operands: ["a b"] }] }
+    ),
+    Case.new(
+      rule: :R39, title: "symbol of a name followed by a line feed fails",
+      rules: <<~'DL',
+        relation w(s: string).
+        relation o(v: symbol).
+        w(s: "a\n").
+        o(v: symbol(s)) if w(s:).
+      DL
+      expect: { findings: [{ failure: :symbol, operands: ["a\n"] }] }
+    ),
+    Case.new(
+      rule: :R40, title: "is_symbol guards a symbol call written before it",
+      rules: <<~'DL',
+        relation w(s: string).
+        relation k(v: symbol).
+        w(s: "ok").
+        w(s: "1a").
+        w(s: "Ok").
+        k(v:) if w(s:), v = symbol(s), is_symbol(s) = 1.
+      DL
+      expect: { rows: { k: [{ v: :Ok }, { v: :ok }] } }
     ),
     Case.new(
       rule: :R40, title: "a failing constraint gives only its failure",

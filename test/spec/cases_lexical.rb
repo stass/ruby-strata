@@ -136,6 +136,11 @@ module StrataSpec
       DL
       expect: { rows: { total: [{ n: 5 }] } }
     ),
+    Case.new(
+      rule: :R4, title: "a relation name cannot hold an upper-case letter",
+      rules: "relation aB(x: symbol).\n",
+      expect: { error: :ParseError, stage: :program }
+    ),
 
     Case.new(
       rule: :R5, title: "a colon after a column token begins a symbol",
@@ -146,6 +151,11 @@ module StrataSpec
       rule: :R5, title: "whitespace before the colon of a column is a parse error",
       rules: "relation a(x : integer).\n",
       expect: { error: :ParseError, stage: :program }
+    ),
+    Case.new(
+      rule: :R5, title: "a column token touching a mixed-case symbol",
+      rules: "relation a(x: symbol).\na(x::Foo).\n",
+      expect: { rows: { a: [{ x: :Foo }] } }
     ),
 
     Case.new(
@@ -214,8 +224,45 @@ module StrataSpec
       expect: { error: :ParseError, stage: :program }
     ),
     Case.new(
-      rule: :R7, title: "a symbol cannot start with an upper-case letter",
-      rules: "relation a(x: symbol).\na(x: :Foo).\n",
+      rule: :R7, title: "a symbol holds letters of either case, digits and underscores",
+      rules: <<~'DL',
+        relation a(x: symbol).
+        a(x: :hasOwnProperty).
+        a(x: :Has).
+        a(x: :X).
+        a(x: :Z_9a).
+      DL
+      expect: { rows: { a: [{ x: :Has }, { x: :X }, { x: :Z_9a }, { x: :hasOwnProperty }] } }
+    ),
+    Case.new(
+      rule: :R7, title: "a symbol cannot start with a digit",
+      rules: "relation a(x: symbol).\na(x: :9a).\n",
+      expect: { error: :ParseError, stage: :program }
+    ),
+    Case.new(
+      rule: :R7, title: "a symbol cannot start with an underscore",
+      rules: "relation a(x: symbol).\na(x: :_a).\n",
+      expect: { error: :ParseError, stage: :program }
+    ),
+    Case.new(
+      rule: :R7, title: "a mixed-case symbol in a facts source",
+      rules: "relation a(x: symbol, n: integer).\n",
+      facts: ["a(x: :valueOf, n: 1).\na(x: :ToString, n: 2).\n"],
+      expect: { rows: { a: [{ x: :ToString, n: 2 }, { x: :valueOf, n: 1 }] } }
+    ),
+    Case.new(
+      rule: :R7, title: "a symbol differing only in case from a domain value dangles",
+      rules: <<~'DL',
+        relation member(name: symbol).
+        relation use(m: member).
+        member(name: :hasOwnProperty).
+        use(m: :HasOwnProperty) if member(name: :hasOwnProperty).
+      DL
+      expect: { findings: [{ dangling: [:use, { m: :HasOwnProperty }], column: :m }] }
+    ),
+    Case.new(
+      rule: :R7, title: "an upper-case letter outside a symbol still starts no token",
+      rules: "relation a(x: symbol).\na(x: X) if a(x: X).\n",
       expect: { error: :ParseError, stage: :program }
     ),
 
@@ -450,6 +497,18 @@ module StrataSpec
       expect: { findings: [{ misfit: [:b, { x: "a" }], column: :x, at: [3, 1] }] }
     ),
 
+    Case.new(
+      rule: :R11, title: "symbols differing in case order by code point",
+      rules: <<~'DL',
+        relation a(x: symbol).
+        a(x: :hasownproperty).
+        a(x: :has_own_property).
+        a(x: :hasOwnProperty).
+        a(x: :Has).
+      DL
+      expect: { rows: { a: [{ x: :Has }, { x: :hasOwnProperty }, { x: :has_own_property },
+                            { x: :hasownproperty }] } }
+    ),
     Case.new(
       rule: :R11, title: "rows order by their columns in declaration order",
       rules: <<~'DL',

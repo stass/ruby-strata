@@ -18,7 +18,8 @@ module Strata
   # Checks one body and, for a rule, its head. Every failure raises a
   # ProgramError at the statement.
   class Checker
-    FUNCTIONS = %i[band bor bxor shl shr min max length cat substr index lower upper string hex oct].freeze
+    FUNCTIONS = %i[band bor bxor shl shr min max length cat substr index lower upper string
+                   symbol is_symbol hex oct].freeze
 
     def self.rule(rule, relations) =
       new(relations:, statement: rule, head: rule.head, refuse_single_use: true).call
@@ -313,6 +314,8 @@ module Strata
       in [:index, [:string, :string]] then :integer
       in [:lower | :upper, [:string]] then :string
       in [:string, [_]] then :string
+      in [:symbol, [:string]] then :symbol
+      in [:is_symbol, [:string]] then :integer
       in [:hex | :oct, [:integer, :integer]] then :string
       else error("#{call.function} cannot take (#{args.join(', ')})")
       end

@@ -5,6 +5,7 @@
 require_relative "errors"
 require_relative "syntax"
 require_relative "declarations"
+require_relative "value"
 
 module Strata
   # An operation that failed (R39): its name and its operand values.
@@ -120,6 +121,8 @@ module Strata
       lower: ->(s) { -s.tr("A-Z", "a-z") },
       upper: ->(s) { -s.tr("a-z", "A-Z") },
       string: ->(v) { text(v) },
+      symbol: ->(s) { s.to_sym if Value.spells_symbol?(s) },
+      is_symbol: ->(s) { Value.spells_symbol?(s) ? 1 : 0 },
       hex: ->(v, w) { padded_digits(v, w, 16) },
       oct: ->(v, w) { padded_digits(v, w, 8) }
     }.freeze

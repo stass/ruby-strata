@@ -296,9 +296,10 @@ Usage: strata [options] RULES.dl... [--facts FACTS.dl]...
   body holds atoms, `not` atoms, comparisons over expressions and aggregates.
 * **Expressions.** Exact integers with `+ - * / mod` (division truncates);
   `band bor bxor shl shr`; `min` and `max`; the text functions `length cat
-  substr index lower upper string hex oct`. An operation that fails, a
-  division by zero for one, gives a `Failure` finding, never an exception,
-  unless a false condition in the same body drops the binding first.
+  substr index lower upper string symbol is_symbol hex oct`. An operation
+  that fails, a division by zero for one, gives a `Failure` finding, never
+  an exception, unless a false condition in the same body drops the
+  binding first.
 * **Aggregates.** `count`, `sum`, `min` and `max` over a braced body.
 * **Constraints.** `forbid label if body.`
 * **Stratification.** A rule may not negate or aggregate over a relation that

@@ -134,7 +134,7 @@ class StrataRowsTest < Minitest::Test
   end
 
   def test_a_pattern_value_that_is_no_strata_value_raises_value_error
-    [nil, 1.5, 2**64, :Upper, "\x00", "a".b].each do |value|
+    [nil, 1.5, 2**64, :"1a", "\x00", "a".b].each do |value|
       error = assert_raises(Strata::ValueError) { model.find(:register, note: value) }
       assert value.equal?(error.value), "carries #{value.inspect}"
     end

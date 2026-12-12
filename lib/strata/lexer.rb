@@ -43,6 +43,11 @@ module Strata
   # so each one costs one anchored scan.
   class Lexer
     NAME = /[a-z][a-z0-9_]*/
+    # The spelling of a symbol's name (R7), without its colon. SYMBOL and
+    # Value.spells_symbol? are built from it, so the lexer, the
+    # FactReader, R56 and the symbol and is_symbol functions accept the
+    # same names. Every name of R4 is one.
+    SYMBOL_NAME = /[A-Za-z][A-Za-z0-9_]*/
     # A numeral and whatever letters, digits and underscores touch it, so
     # 12a and 0x1g are one malformed literal (R6).
     NUMERAL = /[0-9][0-9A-Za-z_]*/
@@ -65,7 +70,7 @@ module Strata
     # Trivia, then the quote of a string joined to the one before it. The
     # trivia is atomic, so a quote inside a comment never counts.
     JOINED = /(?>#{TRIVIA})?"/
-    SYMBOL = /:[a-z][a-z0-9_]*/
+    SYMBOL = /:#{SYMBOL_NAME}/
     COLON = /:/
     QUOTE = /"/
     # A text block's delimiter, the indentation before a closing one, one

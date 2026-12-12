@@ -112,7 +112,7 @@ class StrataDumpTest < Minitest::Test
     base = %i[integer symbol string].sample(random:) if random.rand(5).zero?
     case base
     in :integer then [0, 1, -1, 2**64 - 1, -(2**64 - 1), random.rand(-1000..1000), random.rand(2**64)].sample(random:)
-    in :symbol then [:a, :if, :not, :mod, :relation, :"x_#{random.rand(100)}", :z9_].sample(random:)
+    in :symbol then [:a, :if, :not, :mod, :relation, :"x_#{random.rand(100)}", :z9_, :hasOwnProperty, :Has, :X_1].sample(random:)
     in :string then Array.new(random.rand(8)) { CHARACTERS.sample(random:) }.join
     end
   end

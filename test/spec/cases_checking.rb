@@ -402,8 +402,42 @@ module StrataSpec
     Case.new(
       rule: :R56, title: "a symbol the language cannot spell is no value",
       rules: "relation r(x: symbol).\n",
-      edits: [[:with, [:r, { x: :Foo }]]],
+      edits: [[:with, [:r, { x: :"has-own" }]]],
       expect: { error: :ValueError, stage: :edit }
+    ),
+    Case.new(
+      rule: :R56, title: "a symbol starting with a digit is no value",
+      rules: "relation r(x: symbol).\n",
+      edits: [[:with, [:r, { x: :"9a" }]]],
+      expect: { error: :ValueError, stage: :edit }
+    ),
+    Case.new(
+      rule: :R56, title: "a symbol starting with an underscore is no value",
+      rules: "relation r(x: symbol).\n",
+      edits: [[:with, [:r, { x: :_a }]]],
+      expect: { error: :ValueError, stage: :edit }
+    ),
+    Case.new(
+      rule: :R56, title: "a mixed-case symbol from Ruby is a value",
+      rules: "relation r(x: symbol).\n",
+      edits: [[:with, [:r, { x: :hasOwnProperty }], [:r, { x: :Has }]]],
+      expect: { rows: { r: [{ x: :Has }, { x: :hasOwnProperty }] } }
+    ),
+    Case.new(
+      rule: :R56, title: "a mixed-case symbol from Ruby is checked against a domain",
+      rules: <<~'DL',
+        relation member(name: symbol).
+        relation use(m: member).
+        member(name: :hasOwnProperty).
+      DL
+      edits: [[:with, [:use, { m: :hasOwnProperty }], [:use, { m: :HasOwnProperty }]]],
+      expect: { findings: [{ dangling: [:use, { m: :HasOwnProperty }], column: :m }] }
+    ),
+    Case.new(
+      rule: :R56, title: "a mixed-case symbol binds a query variable",
+      rules: "relation r(x: symbol, n: integer).\nr(x: :valueOf, n: 1).\nr(x: :valueof, n: 2).\n",
+      query: { text: "r(x:, n:)", bindings: { x: :valueOf } },
+      expect: { answers: [{ n: 1 }] }
     ),
     Case.new(
       rule: :R56, title: "a string that is not UTF-8 is no value",
@@ -696,6 +730,22 @@ module StrataSpec
       expect: { dump: { relation: :v,
                         text: 'v(k: :a, x: -0o10, t: "line\nfeed\r").' + "\n" \
                               'v(k: :b, x: 0o7, t: "tab\tend").' + "\n" } }
+    ),
+    Case.new(
+      rule: :R61, title: "dump writes a mixed-case symbol as it is",
+      rules: <<~'DL',
+        relation m(name: symbol, n: integer).
+        m(name: :hasOwnProperty, n: 1).
+        m(name: :Has, n: 2).
+      DL
+      expect: { dump: { relation: :m,
+                        text: "m(name: :Has, n: 2).\nm(name: :hasOwnProperty, n: 1).\n" } }
+    ),
+    Case.new(
+      rule: :R61, title: "a dump of mixed-case symbols reads back as its rows",
+      rules: "relation m(name: symbol, n: integer).\n",
+      facts: ["m(name: :Has, n: 2).\nm(name: :hasOwnProperty, n: 1).\n"],
+      expect: { rows: { m: [{ name: :Has, n: 2 }, { name: :hasOwnProperty, n: 1 }] } }
     )
   ].freeze
 end

@@ -11,12 +11,17 @@ module Strata
   # spell, or a valid UTF-8 or US-ASCII String of at most 65,536 bytes
   # holding no control character but tab, line feed and carriage return.
   module Value
-    NAME = /\A#{Lexer::NAME}\z/
+    WHOLE_SYMBOL_NAME = /\A#{Lexer::SYMBOL_NAME}\z/
     CONTROL = Lexer::CONTROL
     ENCODINGS = [Encoding::UTF_8, Encoding::US_ASCII].freeze
-    private_constant :NAME, :CONTROL, :ENCODINGS
+    private_constant :WHOLE_SYMBOL_NAME, :CONTROL, :ENCODINGS
 
     module_function
+
+    # Whether a text is the name of a symbol (R7), so that `:` and the
+    # text read as a symbol literal: the test of R56 and of the symbol and
+    # is_symbol functions (R37).
+    def spells_symbol?(text) = WHOLE_SYMBOL_NAME.match?(text)
 
     # The value, when it is a Strata value; raises ValueError saying why
     # otherwise. The message quotes an integer or a symbol, and describes
@@ -77,7 +82,7 @@ module Strata
     def fault(value)
       case value
       in Integer then "#{value} is 2^64 or more in magnitude" unless value.abs < Lexer::INTEGER_LIMIT
-      in Symbol then "#{value.inspect} is not a name" unless ENCODINGS.include?(value.encoding) && NAME.match?(value.name)
+      in Symbol then "#{value.inspect} is not a symbol the language can spell" unless ENCODINGS.include?(value.encoding) && spells_symbol?(value.name)
       in String then string_fault(value)
       else "a #{value.class}"
       end

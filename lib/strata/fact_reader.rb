@@ -31,7 +31,7 @@ module Strata
   # start_token marks a literal's start before integer or string reads
   # it.
   class FactReader < Lexer
-    COLUMN = /([a-z][a-z0-9_]*):/
+    COLUMN = /(#{NAME}):/
     OPEN_PAREN = "(".ord
     CLOSE_PAREN = ")".ord
     OPEN_BRACE = "{".ord

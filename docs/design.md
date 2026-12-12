@@ -187,8 +187,9 @@ columns `C` (a key); `some per c` requires a row for each value of column
 `c`'s domain; `one per c` is both; without `per` a clause bounds the
 whole relation. Every relation a program names is declared exactly once.
 
-**Values.** A symbol is `:name`; a string is `"text"`, valid UTF-8, with
-adjacent literals joined so prose can span lines, or a text block
+**Values.** A symbol is `:name`, its name a letter of either case and
+then letters, digits and underscores (`:hasOwnProperty`); a string is
+`"text"`, valid UTF-8, with adjacent literals joined so prose can span lines, or a text block
 between `"""` lines, raw and with its closing line's indentation removed,
 for a paragraph of prose that holds quotes and backslashes (R8); an
 integer is decimal,
@@ -218,9 +219,10 @@ is a misspelt join variable that makes a silent cross product; in a
 truncating), the bit functions `band bor bxor shl shr` on non-negative
 integers, `min` and `max` of two values of one base type, the text
 functions `length cat substr index lower upper`, which count characters,
-and `string hex oct`, which write a value as text; `cat` joins one or
-more strings. The catalogue holds what the tables call, `bor` and
-`bxor` to complete `band`, and the conversions a rule beyond the tables
+`string hex oct`, which write a value as text, and `symbol`, which
+reads a symbol from its name, with `is_symbol` testing that a text is
+one; `cat` joins one or more strings. The catalogue holds what the
+tables call, `bor` and `bxor` to complete `band`, and the conversions a rule beyond the tables
 needs to read an id's spelling or write a number in a base; the tables'
 two uses of awklog's `oct` report a mask in octal, which a column
 declared with an octal interval does instead (section 5.7).

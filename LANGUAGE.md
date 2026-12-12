@@ -57,8 +57,8 @@ start of a statement and followed by a name; anywhere else they are
 ordinary names, so a column may be called `relation`. Every other word
 (`one`, `lone`, `some`, `per`, `count`, `sum`, `min`, `max`, the type
 and function names) is an ordinary name outside the place that gives it a
-meaning. An upper-case letter outside a string or comment starts no token
-(R3).
+meaning. An upper-case letter outside a symbol, string or comment starts
+no token (R3).
 
 **R5. Column tokens.** A name immediately followed by a colon, with
 nothing between them, is a column token (`width:`); the colon belongs to
@@ -78,10 +78,16 @@ immediately before a literal, with nothing between them, negates it
 (`-0` is `0`); a `-` followed by whitespace there raises `ParseError`. In an expression `-` is unary
 minus (R33), with the same result.
 
-**R7. Symbols.** A symbol literal is a colon immediately followed by a
-name: `:iob`. The reserved words of R4 are valid symbol names (`:if`).
-A symbol value is the Ruby `Symbol` of that name; a Ruby `Symbol` whose
-name is not a name in the sense of R4 is not a Strata value (R56).
+**R7. Symbols.** A symbol literal is a colon immediately followed by
+the symbol's name: an ASCII letter of either case and then any number of
+ASCII letters, digits and underscores (`:[A-Za-z][A-Za-z0-9_]*`), as in
+`:iob`, `:hasOwnProperty` and `:Has`. Every name of R4 is a symbol name,
+the reserved words included (`:if`); the colon starts the token, so the
+upper-case letters a symbol name may hold change no rule about names.
+Symbols differing only in case are different values, ordered by R11
+(`:Has` before `:hasOwnProperty`). A symbol value is the Ruby `Symbol`
+of that name; a Ruby `Symbol` whose name is not a symbol name is not a
+Strata value (R56).
 
 **R8. Strings.** A string literal is text between double quotes. Within
 it, `\"`, `\\`, `\n`, `\t` and `\r` stand for a double quote, a backslash,
@@ -401,6 +407,16 @@ first being 1.
   (R61) plays no part, since a value in an expression has no column. A
   result over 65,536 bytes, which only a symbol with a name that long
   gives, fails (R39), as for `cat`.
+* `symbol(s)` is the symbol whose name (R7) is s, the inverse of
+  `string` on symbols: `symbol("hasOwnProperty")` is `:hasOwnProperty`,
+  and `symbol(string(x))` is x for every symbol x whose name is at most
+  65,536 bytes (for a longer one `string` fails). It fails (R39) when s
+  is not a symbol name, such as `""`, `"1a"` or `"a b"`.
+* `is_symbol(s)` is `1` when s is a symbol name, so that `symbol(s)`
+  succeeds, and `0` otherwise; it never fails. A test is an integer
+  compared in a literal, as `index(s, t) = 0` is, so `is_symbol(s) = 1`
+  guards a `symbol(s)` in the same body wherever the two are written
+  (R40).
 * `hex(v, w)` and `oct(v, w)` are the digits of v in base 16 or 8, the
   hexadecimal digits a to f in lower case, with no prefix and with zeros
   on the left to make at least w digits. Zero has the one digit `0`, and
@@ -424,6 +440,8 @@ of any other name, or with another number of arguments, raises
 | `index` | 2 strings | integer | no |
 | `lower`, `upper` | string | string | no |
 | `string` | integer, symbol or string | string | yes |
+| `symbol` | string | symbol | yes |
+| `is_symbol` | string | integer | no |
 | `hex`, `oct` | 2 integers | string | yes |
 
 ## 7. Failures
@@ -433,7 +451,8 @@ zero divisor; `+`, `-`, `*`, `shl` or a `sum` aggregate (R43) gives a
 result of magnitude 2^64 or more; `band`, `bor`, `bxor`, `shl`, `shr`,
 `hex` or `oct` has a negative operand; `shl` has a left operand above 0
 and a count of 64 or more; `cat` or `string` gives a string over 65,536
-bytes; `hex` or `oct` has a width above 65,536. A
+bytes; `hex` or `oct` has a width above 65,536; `symbol` has an operand
+that is not a symbol name (R7). A
 `Failure` finding names the `operation` (`:+`, `:-`, `:*`, `:/`, `:mod`,
 the function's name as a symbol, or `:sum`) and its `operands`: the
 operand values in order, or for `sum` a one-element list holding the
@@ -628,9 +647,11 @@ and `replace` with `old` equal to `new`.
 
 **R56. Values from Ruby.** A row built in Ruby must hold, in every
 column, a Strata value: an `Integer` with magnitude below 2^64, a
-`Symbol` whose name matches `[a-z][a-z0-9_]*` (the reserved words of R4
-included, as in R7), or a `String` in the UTF-8 or US-ASCII encoding
-whose bytes are valid in it and whose text is a string value of R10.
+`Symbol` in the UTF-8 or US-ASCII encoding whose name is a symbol name
+of R7 (`:hasOwnProperty` and `:if` are values; `:_a`, `:"1a"`,
+`:"a-b"` and a symbol in UTF-16LE are not), or a `String` in the UTF-8
+or US-ASCII encoding whose bytes are valid in it and whose text is a
+string value of R10.
 The row keeps a frozen copy of a string, so a caller changing its own
 string later changes no row. Any other value (`nil`, a `Float`, an
 `Integer` out of range, a binary `String`), a missing column or an
@@ -722,7 +743,8 @@ same order does.
 a line of its own: `name(column: value, ...).` with the columns in
 declaration order, `, ` between them, and a line feed after each. Rows
 are grouped by relation, the relations ordered by name (R11) and each
-relation's rows ordered by R11. A symbol is written `:name`. A
+relation's rows ordered by R11. A symbol is written as a colon and its
+name, in the case it has (`:hasOwnProperty`). A
 string is written in double quotes with `"`, `\`, line feed, tab and
 carriage return escaped as in R8 and every other character as itself.
 An integer is written in the base in which the upper bound of its
@@ -907,3 +929,14 @@ so the owner can check each one.
     Width 0 is allowed and pads nothing. The width's bound is the string
     size of R10, the bound every computed string obeys; awklog's narrower
     bounds of 16 and 22 digits would only refuse harmless fields.
+31. A symbol name is a letter, then letters, digits and underscores, of
+    either case (R7), while names stay lower-case (R4): symbols spell
+    the member and property names of other languages, which have
+    capitals at the start as often as inside, and a name rule allowing
+    capitals only after a lower-case letter would be an exception with
+    no reason behind it (docs/design-parents-and-symbols.md section 4).
+32. `symbol` takes a string only (R37): `string` takes every base type
+    because every value has a text, but no integer spells a symbol, so a
+    wider argument would only add a way to fail. `is_symbol` gives `1`
+    or `0` because Strata has no boolean type, and is compared in a
+    literal as `index` is (docs/design-parents-and-symbols.md section 5).

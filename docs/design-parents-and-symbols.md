@@ -295,10 +295,10 @@ rule and an exception with no reason behind the exception, and the
 names that prompt this (member names of another language, Unicode
 property names) have leading capitals as often as not.
 
-Implementation: one pattern, `Lexer::SYMBOL`, with
-`lib/strata/fact_reader.rb` and `lib/strata/value.rb` taking the symbol
-spelling from it instead of from `NAME`. Printing (R61) writes a name as
-it is. R5's `a::b` still reads as a column token and a symbol.
+Implementation: one pattern, `Lexer::SYMBOL_NAME`, from which
+`Lexer::SYMBOL` (and so `lib/strata/fact_reader.rb`) and
+`lib/strata/value.rb` take the symbol spelling instead of from `NAME`.
+Printing (R61) writes a name as it is. R5's `a::b` still reads as a column token and a symbol.
 
 ## 5. `symbol` and `is_symbol`
 
@@ -310,7 +310,8 @@ Added to R37 and the catalogue of R38:
 | `is_symbol` | string | integer | no |
 
 * `symbol(s)` is the symbol whose name is s, the inverse of `string` on
-  symbols: `symbol(string(x))` is x for every symbol x. It fails (R39)
+  symbols: `symbol(string(x))` is x for every symbol x whose name is at
+  most 65,536 bytes, the longest text `string` gives. It fails (R39)
   when s is not the spelling of a symbol (R7); the `Failure` names the
   operation `:symbol` and the operand s.
 * `is_symbol(s)` is `1` when `symbol(s)` would succeed and `0`
