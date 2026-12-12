@@ -22,8 +22,8 @@ completed, and not as a feature beside it.
 
 | Idea | Completes | Rules |
 |---|---|---|
-| A *reference*: k columns that name a row of another relation by its first k columns | the domain column, which is the case k = 1 | R62, R13, R15, R17, R20, R44, R52 |
-| A constant must be a possible value of its column | typing, which already checks a constant's base type | R30, R63 |
+| A *reference*: k columns that name a row of another relation by its first k columns | the domain column, which is the case k = 1 | R63, R13, R15, R17, R20, R44, R52 |
+| A constant must be a possible value of its column | typing, which already checks a constant's base type | R30, R62 |
 | A symbol is a colon and letters, digits and underscores | R7, which tied a symbol's spelling to a relation's | R7, R56 |
 | Text and symbols convert both ways | `string`, which converts one way | R37, R38, R39 |
 | A database adds statements to its program and never takes one away: a facts source or an edit states a row of any relation, and no edit removes a row a rules source states | the statement (R22), which a facts source or an edit makes as a rules source does | R23, R55, R57 |
@@ -71,9 +71,9 @@ existing rule for a domain (its first column) and R21's for a block
 (the head's first column), widened; the columns of the referring
 relation are always named.
 
-### 2.2 R62: parent clauses
+### 2.2 R63: parent clauses
 
-**R62. Parent clauses.** A clause `in r(c1, ..., ck)`, k >= 1, makes
+**R63. Parent clauses.** A clause `in r(c1, ..., ck)`, k >= 1, makes
 `r` the relation's *parent*: a reference (R20) of c1 to ck to `r`.
 Building the program raises `ProgramError` when: a declaration has two
 parent clauses; `r` is not a declared relation; c1 to ck are not the
@@ -125,7 +125,7 @@ today's rule, word for word.
 
 When two references have the key's columns, which happens only for a
 one-column parent on a domain-typed column, the key ranges over the
-parent. R62 already confines the column's values to the parent's, so
+parent. R63 already confines the column's values to the parent's, so
 ranging over the wider domain could be satisfied only when the two sets
 are equal, and then both readings agree.
 
@@ -169,7 +169,7 @@ list. `Program#constraints` gives each constraint's `label`.
 
 * `lib/strata/parser.rb`, `lib/strata/syntax.rb`: the clause grammar
   accepts `in name(columns)`; `Syntax.print` writes it.
-* `lib/strata/declarations.rb`: `Parent`, the checks of R62, and each
+* `lib/strata/declarations.rb`: `Parent`, the checks of R63, and each
   relation's list of references, built once from its domain columns and
   its parent. The key rule of R15 and the dependency edges of
   `lib/strata/program.rb` read that list and no longer ask about domain
@@ -202,50 +202,78 @@ when
 * it is the term of that column in a positive or negated atom, inside
   aggregate braces or outside, or its expression in a head; or
 * it is compared by `=` or `!=`, on either side, with a variable that
-  fills that column in a positive atom of the same body.
+  fills that column in a positive atom of the same body, inside
+  aggregate braces or outside (R42 says when a variable inside braces
+  is the one outside). An assignment by `=` is such a comparison: in
+  `h(n:) if w = 99, n = count { r(w:) }.` the `99` stands for `r`'s
+  column `w`, which the shared `w` fills inside the braces. A variable
+  written in parentheses, `(w) != 99`, counts as the variable.
+
+A constant is an integer literal under any number of parentheses and
+`-` signs, or a symbol or string literal under any number of
+parentheses: R6 makes `-1` a constant in an atom, and in an expression
+`x != -1`, `x != (-1)`, `x != -(1)` and `x != -(-9)` count as one too,
+so every spelling of a value is checked alike. These are the
+expressions the printer's `Syntax.bare` reduces to a single constant;
+any other expression stands for no column.
 
 Comparisons by `<`, `<=`, `>` and `>=` order values and may name a
-bound that is no value; they are not concerned. This is the set of
-places where R30 already compares a constant's base type with a
-column's.
+bound that is no value; they are not concerned. The places concerned
+are those where a constant meets a column directly: its own atom
+argument or head expression, or one `=` or `!=` away from a variable
+the column binds.
+
+The check concerns where a constant is written, not where values flow.
+A constant that reaches a column only through a variable `=` binds,
+the variable filling no column of a positive atom of the body, is not
+checked: in `h(k:) if k = :zz, not r(k:).` the constant stands for no
+column of `r`, since `k` fills none in a positive atom, and `h`'s
+column takes `k`, not the constant. Following the variable into the
+columns it reaches would be dataflow analysis, a larger mechanism for a
+rarer mistake; where such a value lands in a head column, R20 still
+reports it as a finding.
 
 ### 3.2 R30: intervals
 
-R30 loses its sentence that intervals are not checked and gains: a
-constant that stands for a column and lies outside the interval the
-column's type leads to (R13, through domains) raises `ProgramError`. It
-holds in rules, constraints and queries alike, since no database of any
-program holds such a value in a clean row. A fact's constant outside
-its interval stays a `Misfit` finding (R20): a fact is data, and data
-is reported, not refused.
+Under R30, a constant that stands for a column and lies outside the
+interval the column's type leads to (R13, through domains) raises
+`ProgramError`. This holds in rules, constraints and queries alike,
+since no database of any program holds such a value in a clean row. A
+fact's constant outside its interval stays a `Misfit` finding (R20): a
+fact is data, and data is reported, not refused.
 
-### 3.3 R63: known values
+### 3.3 R62: known values
 
 A domain is *closed* when at least one rules source states a row of it
 and no rule derives it. Its *known values* are the first-column values
 of the rows the rules sources state. A domain that only facts sources
 state, and a derived one, are open.
 
-**R63. Constants of a closed domain.** In a rule or a constraint, a
+**R62. Constants of a closed domain.** In a rule or a constraint, a
 constant that stands for a column typed by a closed domain and is not
 one of the domain's known values raises `ProgramError` when the program
 is built, located at the statement, its message naming the constant and
 the domain.
 
+The domain is the column's own type. A column typed by an open domain
+whose first column is typed by a closed one is not checked: the open
+domain's values are whatever its rows hold, and a row outside the closed
+domain is that row's `Dangling`, not the rule's mistake.
+
 The reason differs from R30's. A database may add values to a closed
 domain (section 6), so such a constant could match in some database.
-R63 says something about the program alone: its rules name only values
+R62 says something about the program alone: its rules name only values
 its own sources state. A closed domain is a vocabulary the program
 defines, and a rule using a word outside it is misspelt whatever a
 database later adds. For that reason a query is exempt: it belongs to a
 database, not to the program, and may name a value that database
 added.
 
-Because a database only adds statements (section 6), R63 is checked
+Because a database only adds statements (section 6), R62 is checked
 once, when the program is built, and holds of every database of the
 program with nothing checked again.
 
-R63 is the first `ProgramError` that depends on the values of stated
+R62 is the first `ProgramError` that depends on the values of stated
 rows, and moving a domain's facts from a rules source to a facts source
 turns it off for that domain. Both follow from the role a rules source
 already has in design.md section 4: it is where a program states its
@@ -265,12 +293,18 @@ they refuse when it next updates.
 
 ### 3.5 Implementation
 
-`lib/strata/program.rb` computes the closed domains and their known
-values from the facts and rule heads it already holds.
-`lib/strata/checker.rb`, which types bodies and heads (R30), checks
-each constant against the interval of `Column#root` and, outside
-queries, against the known values; the columns a variable fills are
-those it already collects to give the variable its base type.
+`lib/strata/program.rb` computes the known values of every closed
+domain (a relation that types some column, that its rules sources state
+and that no rule derives) from the declarations, facts and rule heads it
+already holds, and hands them to the checker for each rule and
+constraint; a query is checked with none. `lib/strata/checker.rb`, which
+types bodies and heads (R30), checks constants in one pass after every
+base type agrees: it walks the body's literals with their scopes, the
+same walk that finds the atoms to type and the comparisons to check,
+collects the columns each variable fills in positive atoms, and sends
+each constant and the column it stands for through one check, against
+the interval of `Column#root` and, for a column whose type is a domain
+with known values, against those values.
 
 ## 4. Symbols
 
@@ -362,7 +396,7 @@ follow by construction, with no check to maintain them:
 
 * A rules source's facts hold in every database of its program, so
   "the rules sources say so" is true of every model.
-* R63 holds of every database (section 3.3).
+* R62 holds of every database (section 3.3).
 * An edit undoes exactly what facts sources and edits did: a row added
   by `with` can be removed by `without`, whatever its relation.
 
@@ -394,21 +428,23 @@ that also has rules as it takes a rules source's.
 Each rule gets hand-written spec cases in `test/spec/`, expectations
 written from the reference:
 
-* **References (R62, R20, R15, R17):** a dangling parent reference
+* **References (R63, R20, R15, R17):** a dangling parent reference
   stated and derived; a misfit in a parent column giving no `Dangling`;
   a row dangling from its domain and its parent at once, in R52's
   order; `some` and `one` over a one-column and a two-column parent,
   with a missing key, a duplicate key, and neither; a one-column parent
   narrower than the column's domain, where `one per c` ranges over the
   parent; a three-level chain; a parent in the relation's own node; a
-  relation skipped under an unclean parent; each `ProgramError` of R62
+  relation skipped under an unclean parent; each `ProgramError` of R63
   and of the key rule; the interface members of section 2.6.
-* **R30, R63:** a constant outside an interval, and one outside a
+* **R30, R62:** a constant outside an interval, and one outside a
   closed domain, in a positive atom, a negated atom, inside aggregate
-  braces, in a head, and on each side of `=` and `!=`; a correct
-  constant; a closed domain of integers; a domain stated by a facts
+  braces, in a head, and on each side of `=` and `!=`; a parenthesised
+  variable, an integer under two minus signs, and an assignment to a
+  variable filling a column inside braces; a correct constant; a closed
+  domain of integers; a domain stated by a facts
   source and a derived one, both accepted; a `<` against a non-value
-  accepted; a query refused by R30 and left alone by R63; a fact outside
+  accepted; a query refused by R30 and left alone by R62; a fact outside
   its interval still a `Misfit`.
 * **R7, R56:** the literal, the order of four spellings differing in
   case, a mixed-case symbol as a domain value, in a rule and from Ruby;

@@ -58,13 +58,21 @@ class StrataProgramGenerator
 
   # Distinct rows of 0..4 by 0..4, one of them sometimes stated again: a
   # Restated row skips every node reading its relation (R50), so it is
-  # kept rare.
+  # kept rare. Each base relation states a row with a = 0, the first,
+  # which constant relies on.
   def facts =
     BASES.flat_map do |name|
-      rows = PAIRS.sample(3 + @random.rand(8), random: @random)
+      rows = [[0, @random.rand(5)], *PAIRS.sample(3 + @random.rand(8), random: @random)].uniq
       rows = [*rows, pick(rows)] if chance(0.1)
       rows.map { |a, b| Statement.new(text: "#{name}(a: #{a}, b: #{b}).", body: nil) }
     end
+
+  # A constant compared by = or != with a variable. x fills column a and
+  # so may stand for a column typed by a base relation, whose known values
+  # (R62) include 0 while a rules source keeps the rows with a = 0; any
+  # other variable takes any of 0..4. Order comparisons take any of 0..4
+  # (R30 exempts them).
+  def constant(variable) = variable == "x" ? 0 : @random.rand(5)
 
   # A rule reads only relations whose side is within its head's, so an
   # edit of one base relation leaves the nodes on the other side to be
@@ -86,12 +94,14 @@ class StrataProgramGenerator
     atoms = names.each_cons(2).map { |a, b| "#{pick(readable)}(a: #{a}, b: #{b})" }
     b, head_guards = chance(0.08) ? division("y", "x") : ["y", []]
     extras = [*("not #{pick(lower)}(a: x, b: y)" if chance(0.3)),
-              *("#{pick(%w[x y])} #{pick(%w[< <= != >=])} #{@random.rand(5)}" if chance(0.3)),
+              *(comparison(pick(%w[x y]), pick(%w[< <= != >=])) if chance(0.3)),
               *("x != y" if chance(0.2)),
               *(chance(0.15) ? compared_division : []),
               *head_guards]
     Statement.new(text: "#{head}(a: x, b: #{b})", body: atoms + extras)
   end
+
+  def comparison(variable, op) = "#{variable} #{op} #{op == '!=' ? constant(variable) : @random.rand(5)}"
 
   def compared_division
     quotient, guards = division(pick(%w[x y]), pick(%w[x y]))
@@ -101,7 +111,7 @@ class StrataProgramGenerator
   # dividend / (divisor - k), or mod, which fails when divisor is k
   # (R39), and the literals guarding it (R40): divisor != k, sometimes.
   def division(dividend, divisor)
-    k = @random.rand(5)
+    k = constant(divisor)
     ["#{dividend} #{pick(%w[/ mod])} (#{divisor} - #{k})", chance(0.5) ? ["#{divisor} != #{k}"] : []]
   end
 
@@ -122,6 +132,6 @@ class StrataProgramGenerator
 
   def constraints =
     Array.new(@random.rand(3)) do |index|
-      Statement.new(text: "forbid c#{index}", body: ["#{pick([*LOWER, *UPPER])}(a: x, b: y)", *("x = #{@random.rand(5)}" if chance(0.5)), "y > x"])
+      Statement.new(text: "forbid c#{index}", body: ["#{pick([*LOWER, *UPPER])}(a: x, b: y)", *("x = #{constant('x')}" if chance(0.5)), "y > x"])
     end
 end

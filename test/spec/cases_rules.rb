@@ -292,13 +292,12 @@ module StrataSpec
     ),
 
     Case.new(
-      rule: :R30, title: "a constant outside its column's interval matches no row, not even a misfit one",
+      rule: :R30, title: "a fact's constant outside its column's interval is a misfit, not an error",
       rules: <<~'DL',
         relation a(x: 0..1).
-        relation b(x: integer).
+        relation b(x: 0..1).
         a(x: 2).
-        a(x: 3) if a(x: 2).
-        b(x: 1) if not a(x: 2).
+        b(x:) if a(x:).
       DL
       expect: { findings: [{ misfit: [:a, { x: 2 }], column: :x, at: [3, 1] }], skipped: %i[b] }
     ),
@@ -345,14 +344,205 @@ module StrataSpec
       expect: { error: :ProgramError, stage: :program }
     ),
     Case.new(
-      rule: :R30, title: "a constant outside a column's interval in a body atom matches nothing",
+      rule: :R30, title: "a constant outside its column's interval in a body atom is a program error",
       rules: <<~'DL',
         relation r(w: 1..8).
         relation hit(w: integer).
         r(w: 3).
         hit(w: 1) if r(w: 99).
       DL
-      expect: { rows: { hit: [] } }
+      expect: { error: :ProgramError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "a constant outside its column's interval in a negated atom is a program error",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation hit(w: 1..8).
+        r(w: 3).
+        hit(w:) if r(w:), not r(w: 0).
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "a constant outside its column's interval inside aggregate braces is a program error",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation total(n: integer).
+        r(w: 3).
+        total(n:) if n = count { r(w: 9) }.
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "a head constant outside its column's interval is a program error",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation big(w: 1..8).
+        r(w: 3).
+        big(w: 0x10) if r(w: 3).
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "a constant outside the interval compared by = after a variable is a program error",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation hit(w: 1..8).
+        r(w: 3).
+        hit(w:) if r(w:), w = 12.
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "a constant outside the interval compared by = before a variable is a program error",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation hit(w: 1..8).
+        r(w: 3).
+        hit(w:) if r(w:), 12 = w.
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "a constant outside the interval compared by != after a variable is a program error",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation hit(w: 1..8).
+        r(w: 3).
+        hit(w:) if r(w:), w != -1.
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "a constant outside the interval compared by != before a variable is a program error",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation hit(w: 1..8).
+        r(w: 3).
+        hit(w:) if r(w:), 9 != w.
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "a constant compared with a variable filling an interval column inside braces is checked there",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation total(n: integer).
+        r(w: 3).
+        total(n:) if n = count { r(w:), w = 100 }.
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "a constant outside the interval in a constraint is a program error",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        r(w: 3).
+        forbid wide if r(w:), w = 300.
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [3, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "a constant outside the interval a domain column leads to is a program error",
+      rules: <<~'DL',
+        relation width(w: 1..8).
+        relation reg(id: symbol, w: width).
+        width(w: 4).
+        reg(id: :a, w: 4).
+        forbid odd if reg(w: 9).
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [5, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "a parenthesised constant compared with a variable is checked like the constant",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation hit(w: 1..8).
+        r(w: 3).
+        hit(w:) if r(w:), w != (99).
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "a parenthesised negative constant in a head is checked like the constant",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation low(w: 1..8).
+        r(w: 3).
+        low(w: (-(1))) if r(w: 3).
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "a constant compared with a parenthesised variable is checked like the variable",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation hit(w: 1..8).
+        r(w: 3).
+        hit(w:) if r(w:), (w) != 99.
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "an integer literal under several minus signs is a constant",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation h(w: 1..8).
+        r(w: 3).
+        h(w: -(-9)) if r(w: 3).
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "a constant assigned to a variable filling an interval column inside braces is checked",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation h(n: integer).
+        r(w: 3).
+        h(n:) if w = 99, n = count { r(w:) }.
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R30, title: "constants inside their intervals, bounds included, are accepted",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation hit(w: 1..8).
+        r(w: 1).
+        r(w: 3).
+        r(w: 8).
+        hit(w: 8) if r(w: 0x8).
+        hit(w:) if r(w:), w = 1.
+        hit(w:) if r(w:), 3 != w, w != 8.
+      DL
+      expect: { rows: { hit: [{ w: 1 }, { w: 8 }] } }
+    ),
+    Case.new(
+      rule: :R30, title: "an order comparison may name a bound outside the interval",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation small(w: 1..8).
+        r(w: 3).
+        r(w: 8).
+        small(w:) if r(w:), w < 100, 0 <= w, w > -5, 9 >= w, w < 8.
+      DL
+      expect: { rows: { small: [{ w: 3 }] } }
+    ),
+    Case.new(
+      rule: :R30, title: "a variable not filling a column may be compared with any constant",
+      rules: <<~'DL',
+        relation r(w: 1..8).
+        relation out(n: integer).
+        r(w: 3).
+        out(n:) if r(w:), n = w * 100, n != 1000.
+      DL
+      expect: { rows: { out: [{ n: 300 }] } }
+    ),
+    Case.new(
+      rule: :R30, title: "a constant outside its column's interval in a query is a program error",
+      rules: "relation r(w: 1..8).\nr(w: 3).\n",
+      query: { text: "r(w:), w = 99", bindings: {} },
+      expect: { error: :ProgramError, stage: :query }
     ),
 
     Case.new(

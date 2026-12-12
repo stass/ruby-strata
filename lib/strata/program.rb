@@ -50,8 +50,9 @@ module Strata
     def self.build(statements, sources:)
       relations = Declarations.resolve(statements.grep(Syntax::Declaration)).freeze
       facts = Facts.new(relations).call(Facts.of(statements))
-      rules = statements.grep(Syntax::Rule).map { Checker.rule(_1, relations) }
-      constraints = statements.grep(Syntax::Forbid).map { Checker.constraint(_1, relations) }
+      known = known_values(relations, facts, statements.grep(Syntax::Rule))
+      rules = statements.grep(Syntax::Rule).map { Checker.rule(_1, relations, known:) }
+      constraints = statements.grep(Syntax::Forbid).map { Checker.constraint(_1, relations, known:) }
       labels(constraints.map(&:statement), relations)
       graph = Graph.new(relations, rules)
       by_head = rules.each_with_index.group_by { |checked, _| checked.statement.head.relation }
@@ -76,6 +77,18 @@ module Strata
       end
     end
     private_class_method :labels
+
+    # R62: the known values of every closed domain, a relation that types
+    # some column, that the rules sources state and that no rule derives,
+    # each a Hash keyed by the first-column values of its stated rows.
+    def self.known_values(relations, facts, rules)
+      domains = relations.values.flat_map(&:columns).filter_map { _1.type.relation if _1.type.is_a?(Domain) }
+      derived = rules.to_h { [_1.head.relation, true] }
+      closed = domains.reject { derived.key?(_1) }.to_h { [_1, true] }
+      facts.select { closed.key?(_1.relation) }.group_by(&:relation)
+           .transform_values { |rows| rows.to_h { [_1.values.first, true] }.freeze }.freeze
+    end
+    private_class_method :known_values
   end
 
   # The rows that facts and blocks state, checked against the

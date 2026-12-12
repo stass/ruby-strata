@@ -385,7 +385,9 @@ class StrataEditTest < Minitest::Test
 
   # A scenario of R23 and R57: its rules source states some of the base
   # rows and its facts source the others, split by position, so a row
-  # stated twice may be stated in both. Its edits add rows of every
+  # stated twice may be stated in both. A row with a = 0 stays in the
+  # rules source, so the constant 0 the generator compares x with is a
+  # known value of a base relation (R62). Its edits add rows of every
   # relation, derived ones included, and remove only rows the facts source
   # or an earlier edit states and no rules source does. An added row
   # reaches what reads its relation: a negated atom, an aggregate's
@@ -393,7 +395,7 @@ class StrataEditTest < Minitest::Test
   def stating_scenario(seed)
     random = Random.new(seed)
     statements = StrataProgramGenerator.new(seed).call
-    free = statements.each_index.select { fact?(statements[_1]) && random.rand(2).zero? }
+    free = statements.each_index.select { fact?(statements[_1]) && random.rand(2).zero? && row_of(statements[_1])[1] != 0 }
     rules = statements.reject.with_index { |_, index| free.include?(index) }
     ruled = rules.select { fact?(_1) }.map { row_of(_1) }
     stated = statements.values_at(*free).map { row_of(_1) }.uniq - ruled

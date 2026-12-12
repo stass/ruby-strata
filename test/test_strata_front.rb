@@ -80,6 +80,20 @@ class TestStrataFront < Minitest::Test
     end
   end
 
+  # R30, R62: the message names the constant as written, and the
+  # interval or the domain it lies outside.
+  def test_a_refused_constant_names_itself_and_what_it_lies_outside
+    interval = assert_raises(Strata::ProgramError) do
+      Strata.program(text: "relation r(w: 1..8).\nforbid f if r(w:), w != 0x10.\n")
+    end
+    assert_equal "(text):2:1: 0x10 is outside 1..8, the interval of column w of r", interval.message
+    known = assert_raises(Strata::ProgramError) do
+      Strata.program(text: "relation k(n: symbol).\nrelation r(k: k).\nk(n: :leaf).\nforbid f if r(k: :lef).\n")
+    end
+    assert_equal "(text):4:1: :lef is not a known value of domain k, for column k of r",
+                 known.message
+  end
+
   def test_a_declaration_refused_after_its_columns_builds_no_class
     with_gc_off do
       before = Data.subclasses.size

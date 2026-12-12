@@ -337,10 +337,28 @@ binds it, or the keyword value bound to it. Two base types on one
 variable raise `ProgramError`, and so do: a constant in an atom whose
 base type is not the column's; a head expression whose base type is not
 its column's; a comparison between two base types; an operator or
-function argument of the wrong base type (R33 to R38). Intervals and
-domains are not checked here: a constant outside a column's interval in
-a body atom is legal and matches no row, and a head value outside its
-column's interval or domain is a finding (R20).
+function argument of the wrong base type (R33 to R38).
+
+A constant *stands for* a column when it is the term of that column in
+a positive or negated atom, inside aggregate braces or outside, or the
+expression of that column in a head; and when it is compared by `=` or
+`!=`, on either side, with a variable that fills that column in a
+positive atom of the same body, inside aggregate braces or outside
+(R42). A variable written in parentheses counts as the variable. An
+assignment (R29) is such a comparison: with `r`'s column `w` declared
+`1..8`, `h(n:) if w = 99, n = count { r(w:) }.` raises `ProgramError`.
+A *constant* here is an integer literal under any number of parentheses
+and `-` signs (R6), or a symbol or string literal under any number of
+parentheses, so `(99)`, `-1`, `-(1)` and `-(-9)` are constants; any
+other expression stands for no column. A constant that reaches a column
+only through a variable that `=` binds and that fills no column of a
+positive atom (`h(k:) if k = :zz, not r(k:).`) stands for no column. A
+constant that stands for a column and lies outside the
+interval the column's type leads to (R13, through domains) raises
+`ProgramError`, in rules, constraints and queries alike. Comparisons by
+`<`, `<=`, `>` and `>=` order values and may name a bound that is no
+value of a column. A fact's value outside its column's interval, and a
+head value a rule computes outside it, are findings (R20).
 
 **R31. Negation.** `not atom` holds for a binding when no row of the
 relation has, in every column the atom names, the value the atom's term
@@ -763,13 +781,29 @@ a violation's binding is written in the base of the first column the
 variable fills in the constraint's text, and in decimal if it fills
 none.
 
+## 16. Known values
+
+**R62. Constants of a closed domain.** A domain is *closed* when a rules
+source states at least one row of it (R19, R21) and no rule derives it;
+its *known values* are the first-column values of the rows the rules
+sources state. A domain that only facts sources state, and one a rule
+derives, is open. In a rule or a constraint, a constant that stands for
+a column (R30) whose type is a closed domain, and that is not one of the
+domain's known values, raises `ProgramError` when the program is built,
+located at the statement, its message naming the constant and the
+domain. The domain is the column's own type: a column typed by an open
+domain is not checked, whatever domain that domain's first column is
+typed by. A row a facts source or an edit states (R23, R57) adds no
+known value, since the program is built from its rules sources alone. A
+query (R58) is exempt, and may name a value a database added.
+
 ## Errors
 
 | Error | Raised by | Rules |
 |---|---|---|
 | `SourceError` | building a program, database or query: a source not UTF-8, holding NUL, or too long | R1, R58 |
 | `ParseError` | building a program, database or query: text outside the grammar | R2 to R9, R19, R21, R25, R32, R41, R46 |
-| `ProgramError` | building a program, database or query: an ill-formed program | R12 to R15, R19, R21, R24 to R30, R38, R42, R45, R46, R47, R58 |
+| `ProgramError` | building a program, database or query: an ill-formed program | R12 to R15, R19, R21, R24 to R30, R38, R42, R45, R46, R47, R58, R62 |
 | `ValueError` | building a row, binding a query keyword or printing a statement's constant: not a Strata value; `Strata.dump` given anything but a row; a source `name:` that is not a String or a list of Strings as long as the texts | R51, R56, R58, R61 |
 | `RowError` | an edit that changes nothing or removes a row a rules source states; `fetch` finding no row or several | R55, R57 |
 | `Rejected` | `check!` on a database with findings | R54 |
@@ -943,3 +977,18 @@ so the owner can check each one.
     wider argument would only add a way to fail. `is_symbol` gives `1`
     or `0` because Strata has no boolean type, and is compared in a
     literal as `index` is (docs/design-parents-and-symbols.md section 5).
+33. A constant that stands for a column is checked against the column
+    when the program is built (R30, R62), because a rule or constraint
+    naming a value its column cannot hold fails silently: it derives
+    nothing, or never fires. A constant outside an interval matches no
+    clean row of any database; one outside a closed domain's known
+    values names a word the program's own vocabulary lacks. A fact's
+    value is data and stays a finding (R20), and order comparisons are
+    exempt because a bound need not be a value. A query belongs to a
+    database rather than to the program, so R62 leaves it alone. R62
+    checks a column against the domain that types it and no further: an
+    open domain's values are whatever its rows hold, whichever domain
+    its own first column names. Minus signs and parentheses around an
+    integer literal count as part of the constant in an expression too,
+    so `x != -1` is checked as `r(x: -1)` is
+    (docs/design-parents-and-symbols.md section 3).

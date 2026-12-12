@@ -239,7 +239,15 @@ fields with equal counts both add.
   assignment, and takes the base type (integer, symbol or string) of the
   columns that bind it. Two base types on one variable, or in one
   comparison or function, are an error in the program. Intervals and
-  domains are checked on rows, stated and derived.
+  domains are checked on rows, stated and derived. A constant that
+  stands for a column (its term in an atom, its value in a head, or
+  compared by `=` or `!=` with a variable filling it) is checked when the
+  program is built: outside the column's interval it is an error in a
+  rule, constraint or query (R30), and in a rule or constraint it must be
+  a known value of a closed domain typing the column, one whose rows a
+  rules source states and no rule derives (R62;
+  [design-parents-and-symbols.md](design-parents-and-symbols.md)
+  section 3).
 * *Stratification.* A relation is complete before anything negates it or
   folds over it; one that depends on itself through `not` or an aggregate
   is an error.
@@ -591,7 +599,7 @@ failure; `find` returns `nil` for "absent", and says so in its name.
 |---|---|---|
 | `SourceError` | a file cannot be read, is larger than the source limit, or is not UTF-8 | the path |
 | `ParseError` | a source or a query is not in the grammar | location |
-| `ProgramError` | a program, query or read is ill-formed: an unknown relation or column, a relation declared twice, a type clash (a query keyword or a pattern value of another base type than its variable or column included), an unsafe or once-used variable, recursion through `not` or an aggregate, a statement in `statements:` that is not a statement node or prints to text of another meaning (5.7) | location |
+| `ProgramError` | a program, query or read is ill-formed: an unknown relation or column, a relation declared twice, a type clash (a query keyword or a pattern value of another base type than its variable or column included), an unsafe or once-used variable, a constant outside its column's interval or a closed domain's known values, recursion through `not` or an aggregate, a statement in `statements:` that is not a statement node or prints to text of another meaning (5.7) | location |
 | `ValueError` | a Ruby value is not a Datalog value, a row lacks a column or names one its relation lacks, an edit is given anything but a row of its program, or `Strata.dump` anything but a row; a limit is not a positive `Integer`; a source `name:` is not a `String` or a list of `String`s as long as the texts | the value, or the column's name |
 | `RowError` | `fetch` finds none or several rows, or `find` several; a database is read for a relation a rule derives; an edit changes nothing or removes a row a rules source states | the relation and pattern |
 | `Rejected` | `check!` on a database with findings | the findings |
@@ -685,7 +693,7 @@ except a crossed limit.
 ```
 sources -> lexer -> parser -> tree (frozen Data)
         -> resolve (names, columns, the column: shorthand, blocks)
-        -> type and safety checks
+        -> type and safety checks, constants against their columns
         -> dependency graph (nodes, stratification)
         -> plans (one per rule and constraint)               = Program
 stated rows + Program                                        = Database

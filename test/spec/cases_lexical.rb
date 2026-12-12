@@ -256,7 +256,7 @@ module StrataSpec
         relation member(name: symbol).
         relation use(m: member).
         member(name: :hasOwnProperty).
-        use(m: :HasOwnProperty) if member(name: :hasOwnProperty).
+        use(m: :HasOwnProperty).
       DL
       expect: { findings: [{ dangling: [:use, { m: :HasOwnProperty }], column: :m }] }
     ),

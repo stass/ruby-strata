@@ -39,7 +39,8 @@ module StrataSpecShape
     *problem(kase.rule.is_a?(Symbol) && kase.rule.match?(/\AR\d+\z/), "rule is not a Symbol R<n>"),
     *problem(kase.title.is_a?(String) && !kase.title.empty?, "title is empty"),
     *problem(kase.rules.is_a?(String), "rules is not a String"),
-    *problem(kase.facts.is_a?(Array) && kase.facts.all?(String), "facts is not a list of Strings")
+    *problem(kase.facts.is_a?(Array) && kase.facts.all?(String), "facts is not a list of Strings"),
+    *problem(!(kase.expect in { stage: :program }) || kase.facts == [], "facts of a program-stage case are never read")
   ]
 
   def edits(list) = list.is_a?(Array) ? list.flat_map { edit(_1) } : ["edits is not an Array"]
@@ -328,6 +329,7 @@ class TestStrataSpec < Minitest::Test
       { expect: { findings: [{ missing: :a, key: { "d" => 1 } }] } },
       { expect: { error: :ParseError } },
       { expect: { error: :Rejected, stage: :program } },
+      { expect: { error: :ProgramError, stage: :program }, facts: ["r(x: 1).\n"] },
       { expect: { rows: {} }, query: { text: "a()", bindings: {} } },
       { expect: { rows: {} }, edits: [[:with]] },
       { expect: { rows: {} }, limits: { rows: 0 } },

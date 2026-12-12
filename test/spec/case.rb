@@ -12,7 +12,8 @@
 #   rule:    the reference rule it tests, a Symbol such as :R12
 #   title:   what the case shows, unique across the suite
 #   rules:   the text of the program's one rules source
-#   facts:   the texts of the database's facts sources, in order
+#   facts:   the texts of the database's facts sources, in order; none
+#            when the error is expected at :program, which reads none
 #   edits:   applied in order to the database before checking:
 #              [:with, row, ...], [:without, row, ...], [:replace, old, new]
 #   query:   { text: String, bindings: Hash } run on the model, or nil

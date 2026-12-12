@@ -2,8 +2,8 @@
 # Copyright (c) 2026 Stanislav Sedov <stas@deglitch.com>
 # frozen_string_literal: true
 
-# Spec cases for LANGUAGE.md sections 10 to 15: constraints, checking and
-# findings, edits, queries, limits and printing.
+# Spec cases for LANGUAGE.md sections 10 to 16: constraints, checking and
+# findings, edits, queries, limits, printing and known values.
 
 require_relative "case"
 
@@ -867,6 +867,280 @@ module StrataSpec
       rules: "relation m(name: symbol, n: integer).\n",
       facts: ["m(name: :Has, n: 2).\nm(name: :hasOwnProperty, n: 1).\n"],
       expect: { rows: { m: [{ name: :Has, n: 2 }, { name: :hasOwnProperty, n: 1 }] } }
+    ),
+
+    Case.new(
+      rule: :R62, title: "a constant of a closed domain that the rules sources do not state is a program error",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind).
+        relation flagged(id: symbol).
+        kind(k: :leaf).
+        kind(k: :node).
+        item(id: :a, kind: :leaf).
+        flagged(id:) if item(id:, kind: :lef).
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [7, 1] }
+    ),
+    Case.new(
+      rule: :R62, title: "an unknown constant of a closed domain in a negated atom is a program error",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind).
+        relation flagged(id: symbol).
+        kind(k: :leaf).
+        item(id: :a, kind: :leaf).
+        flagged(id:) if item(id:), not item(id:, kind: :node).
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [6, 1] }
+    ),
+    Case.new(
+      rule: :R62, title: "an unknown constant of a closed domain inside aggregate braces is a program error",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind).
+        relation total(n: integer).
+        kind(k: :leaf).
+        item(id: :a, kind: :leaf).
+        total(n:) if n = count { item(kind: :node) }.
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [6, 1] }
+    ),
+    Case.new(
+      rule: :R62, title: "an unknown constant of a closed domain in a head is a program error",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind).
+        relation seed(id: symbol).
+        kind(k: :leaf).
+        seed(id: :a).
+        item(id:, kind: :node) if seed(id:).
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [6, 1] }
+    ),
+    Case.new(
+      rule: :R62, title: "an unknown constant of a closed domain compared by = after a variable is a program error",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind).
+        kind(k: :leaf).
+        item(id: :a, kind: :leaf).
+        forbid nodes if item(kind: k), k = :node.
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [5, 1] }
+    ),
+    Case.new(
+      rule: :R62, title: "an unknown constant of a closed domain compared by = before a variable is a program error",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind).
+        kind(k: :leaf).
+        item(id: :a, kind: :leaf).
+        forbid nodes if item(kind: k), :node = k.
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [5, 1] }
+    ),
+    Case.new(
+      rule: :R62, title: "an unknown constant of a closed domain compared by != after a variable is a program error",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind).
+        kind(k: :leaf).
+        item(id: :a, kind: :leaf).
+        forbid other if item(kind: k), k != :node.
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [5, 1] }
+    ),
+    Case.new(
+      rule: :R62, title: "an unknown constant of a closed domain compared by != before a variable is a program error",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind).
+        kind(k: :leaf).
+        item(id: :a, kind: :leaf).
+        forbid other if item(kind: k), :node != k.
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [5, 1] }
+    ),
+    Case.new(
+      rule: :R62, title: "an unknown constant of a closed domain compared inside braces is a program error",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind).
+        kind(k: :leaf).
+        item(id: :a, kind: :leaf).
+        forbid none if n = count { item(kind: k), k = :node }, n = 0.
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [5, 1] }
+    ),
+    Case.new(
+      rule: :R62, title: "known constants of a closed domain are accepted wherever they stand",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind).
+        relation leaf(id: symbol).
+        relation tagged(id: symbol, kind: kind).
+        relation total(n: integer).
+        kind(k: :leaf).
+        kind(k: :node).
+        item(id: :a, kind: :leaf).
+        item(id: :b, kind: :node).
+        leaf(id:) if item(id:, kind: :leaf), not item(id:, kind: :node).
+        leaf(id:) if item(id:, kind: k), k = :leaf, :node != k.
+        tagged(id:, kind: :node) if leaf(id:).
+        total(n:) if n = count { item(kind: :node) }.
+        forbid nodeless if total(n: 0).
+      DL
+      expect: { rows: { leaf: [{ id: :a }], tagged: [{ id: :a, kind: :node }], total: [{ n: 1 }] } }
+    ),
+    Case.new(
+      rule: :R62, title: "a closed domain of integers refuses an integer its rules sources do not state",
+      rules: <<~'DL',
+        relation level(n: integer).
+        relation task(id: symbol, level: level).
+        level(n: 1).
+        level(n: 2).
+        task(id: :a, level: 2).
+        forbid deep if task(level: 3).
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [6, 1] }
+    ),
+    Case.new(
+      rule: :R62, title: "a closed domain of integers accepts a stated value however it is written",
+      rules: <<~'DL',
+        relation level(n: integer).
+        relation task(id: symbol, level: level).
+        relation top(id: symbol).
+        level(n: 1).
+        level(n: 2).
+        task(id: :a, level: 2).
+        top(id:) if task(id:, level: 0b10).
+      DL
+      expect: { rows: { top: [{ id: :a }] } }
+    ),
+    Case.new(
+      rule: :R62, title: "a domain stated only by inner facts of a block is closed",
+      rules: <<~'DL',
+        relation group(g: symbol).
+        relation member(g: group, m: symbol).
+        relation tag(g: member).
+        group(g: :x) {
+          member(m: :one).
+        }
+        tag(g: :x).
+        forbid stray if tag(g: :y).
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [8, 1] }
+    ),
+    Case.new(
+      rule: :R62, title: "a domain only a facts source states is open",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind).
+        relation flagged(id: symbol).
+        flagged(id:) if item(id:, kind: :node).
+      DL
+      facts: ["kind(k: :leaf).\nitem(id: :a, kind: :leaf).\n"],
+      expect: { rows: { flagged: [] } }
+    ),
+    Case.new(
+      rule: :R62, title: "a domain a rule derives is open, though a rules source states rows of it",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation extra(k: symbol).
+        relation item(id: symbol, kind: kind).
+        relation flagged(id: symbol).
+        kind(k: :leaf).
+        kind(k:) if extra(k:).
+        item(id: :a, kind: :leaf).
+        flagged(id:) if item(id:, kind: :node).
+      DL
+      expect: { rows: { flagged: [] } }
+    ),
+    Case.new(
+      rule: :R62, title: "an order comparison may name a value outside a closed domain",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind).
+        relation early(id: symbol).
+        kind(k: :leaf).
+        kind(k: :node).
+        item(id: :a, kind: :leaf).
+        item(id: :b, kind: :node).
+        early(id:) if item(id:, kind: k), k < :m.
+      DL
+      expect: { rows: { early: [{ id: :a }] } }
+    ),
+    Case.new(
+      rule: :R62, title: "a query may name a value outside a closed domain",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind).
+        kind(k: :leaf).
+        item(id: :a, kind: :leaf).
+      DL
+      query: { text: "item(id:, kind: :node)", bindings: {} },
+      expect: { answers: [] }
+    ),
+    Case.new(
+      rule: :R62, title: "only a column's own domain is checked, not the domain its first column leads to",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation sort(s: kind).
+        relation item(id: symbol, sort: sort).
+        relation flagged(id: symbol).
+        kind(k: :leaf).
+        flagged(id:) if item(id:, sort: :node).
+      DL
+      facts: ["sort(s: :leaf).\nitem(id: :a, sort: :leaf).\n"],
+      expect: { rows: { flagged: [] } }
+    ),
+    Case.new(
+      rule: :R62, title: "a column of a base type takes any constant of that type",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind, note: symbol).
+        relation flagged(id: symbol).
+        kind(k: :leaf).
+        item(id: :a, kind: :leaf, note: :leaf).
+        flagged(id:) if item(id:, note: :node).
+      DL
+      expect: { rows: { flagged: [] } }
+    ),
+    Case.new(
+      rule: :R62, title: "a query may name a value a facts source adds to a closed domain",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind).
+        kind(k: :leaf).
+        item(id: :a, kind: :leaf).
+      DL
+      facts: ["kind(k: :node).\nitem(id: :b, kind: :node).\n"],
+      query: { text: "item(id:, kind: :node)", bindings: {} },
+      expect: { answers: [{ id: :b }] }
+    ),
+    Case.new(
+      rule: :R62, title: "a constant reaching a column only through an assigned variable is not checked",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation r(k: kind).
+        relation h(k: symbol).
+        kind(k: :leaf).
+        r(k: :leaf).
+        h(k:) if k = :zz, not r(k:).
+      DL
+      expect: { rows: { h: [{ k: :zz }] } }
+    ),
+    Case.new(
+      rule: :R62, title: "a parenthesised constant of a closed domain is checked like the constant",
+      rules: <<~'DL',
+        relation kind(k: symbol).
+        relation item(id: symbol, kind: kind).
+        kind(k: :leaf).
+        item(id: :a, kind: :leaf).
+        forbid nodes if item(kind: k), k = (:node).
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [5, 1] }
     )
   ].freeze
 end

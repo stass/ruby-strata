@@ -8,7 +8,7 @@ require_relative "value"
 
 module Strata
   # A rule, constraint or query body that passed the checks of R24 to
-  # R30, R38, R41 and R42. A variable is keyed by its name, or, when it is
+  # R30, R38, R41, R42 and R62. A variable is keyed by its name, or, when it is
   # local to the aggregate at index i of the body, by [i, name] (R42).
   # types maps each variable to its base type; binders maps each variable
   # an assignment binds (R29) to that literal; order lists those
@@ -16,16 +16,18 @@ module Strata
   Checked = Data.define(:statement, :types, :binders, :order)
 
   # Checks one body and, for a rule, its head. Every failure raises a
-  # ProgramError at the statement.
+  # ProgramError at the statement. known maps each closed domain (R62) to
+  # its known values, the keys of a Hash; a domain it leaves out is open.
+  # A query passes none, so R62 leaves it alone.
   class Checker
     FUNCTIONS = %i[band bor bxor shl shr min max length cat substr index lower upper string
                    symbol is_symbol hex oct].freeze
 
-    def self.rule(rule, relations) =
-      new(relations:, statement: rule, head: rule.head, refuse_single_use: true).call
+    def self.rule(rule, relations, known:) =
+      new(relations:, statement: rule, head: rule.head, refuse_single_use: true, known:).call
 
-    def self.constraint(forbid, relations) =
-      new(relations:, statement: forbid, head: nil, refuse_single_use: false).call
+    def self.constraint(forbid, relations, known:) =
+      new(relations:, statement: forbid, head: nil, refuse_single_use: false, known:).call
 
     # A query (R58): checked like a constraint body, its keywords binding
     # variables outside braces; keywords maps each name to its value's
@@ -33,8 +35,9 @@ module Strata
     def self.query(query, relations, keywords:) =
       new(relations:, statement: query, head: nil, refuse_single_use: false, keywords:).call
 
-    def initialize(relations:, statement:, head:, refuse_single_use:, keywords: {})
+    def initialize(relations:, statement:, head:, refuse_single_use:, keywords: {}, known: {})
       @relations = relations
+      @known = known
       @statement = statement
       @head = head
       @body = statement.body
@@ -54,6 +57,7 @@ module Strata
       order = assignment_order(binders)
       locals_bound
       types = types_of(binders, order)
+      check_constants
       Checked.new(statement: @statement, types: types.freeze, binders: binders.freeze, order: order.freeze)
     end
 
@@ -61,17 +65,17 @@ module Strata
 
     def error(text) = raise ProgramError.new(text, at: @statement.at)
 
-    # Names: every atom of the body with the scope it stands in (nil
-    # outside braces, the aggregate's index inside), resolved against the
-    # declarations (R12, R25).
+    # Every literal of the body with the scope it stands in: nil outside
+    # braces, the aggregate's index inside (R42). Aggregates stand only
+    # outside braces (R41).
+    def scoped_literals =
+      [*@body.map { [_1, nil] },
+       *@aggregates.each_with_index.flat_map { |aggregate, index| aggregate.body.map { [_1, index] } }]
 
-    def atoms
-      outer = @body.filter_map { atom_of(_1) }.map { [_1, nil] }
-      inner = @aggregates.each_with_index.flat_map do |aggregate, index|
-        aggregate.body.filter_map { atom_of(_1) }.map { [_1, index] }
-      end
-      outer + inner
-    end
+    # Names: every atom of the body, positive or negated, with its scope,
+    # resolved against the declarations (R12, R25).
+
+    def atoms = scoped_literals.filter_map { |literal, scope| atom_of(literal)&.then { [_1, scope] } }
 
     def atom_of(literal) = literal.is_a?(Syntax::Negation) ? literal.atom : (literal if literal.is_a?(Syntax::Atom))
 
@@ -254,19 +258,16 @@ module Strata
     # one base type; an aggregate that binds nothing tests its own type.
     def check_literals(binders, types)
       bound = binders.values
-      @body.each do |literal|
+      scoped_literals.each do |literal, scope|
         next if bound.any? { _1.equal?(literal) }
 
         case literal
-        in Syntax::Comparison then compare(literal, nil, types)
+        in Syntax::Comparison then compare(literal, scope, types)
         in Syntax::Aggregate
           type = aggregate_type(literal, types)
           error("#{literal.result} is #{types[literal.result.name]}, its #{literal.kind} is #{type}") unless types[literal.result.name] == type
         else nil
         end
-      end
-      @aggregates.each_with_index do |aggregate, index|
-        aggregate.body.grep(Syntax::Comparison).each { compare(_1, index, types) }
       end
     end
 
@@ -300,6 +301,69 @@ module Strata
       return :integer if operands.all? { infer(_1, scope, types) == :integer }
 
       error("#{expression} takes integers")
+    end
+
+    # Constants (R30, R62), checked once every base type agrees. A constant
+    # stands for a column as the column's term in an atom (negated or in
+    # braces too), as its expression in a head, or compared by = or != with
+    # a variable, parenthesised or not, that fills the column in a positive
+    # atom of the body, braces included (R42); fit checks each. An
+    # assignment is such a comparison: in `w = 99, n = count { r(w:) }` the
+    # 99 stands for r's column w, though check_literals skips `w = 99` as a
+    # binder (R29). A constant reaching a column only through a variable
+    # that `=` binds and that fills no column is not followed: the check is
+    # about where a constant is written.
+
+    def check_constants
+      atoms.each { |atom, _| atom.args.each { fit(expression: _1.value, relation: atom.relation, column: _1.column) } }
+      @head&.args&.each { fit(expression: _1.value, relation: @head.relation, column: _1.column) }
+      filled = filled_columns
+      scoped_literals.each do |comparison, scope|
+        next unless comparison.is_a?(Syntax::Comparison) && %i[= !=].include?(comparison.op)
+
+        [[comparison.left, comparison.right], [comparison.right, comparison.left]].each do |side, other|
+          variable = Syntax.bare(side)
+          next unless variable.is_a?(Syntax::Var)
+
+          filled.fetch(key(variable.name, scope), []).each do |relation, column|
+            fit(expression: other, relation:, column:)
+          end
+        end
+      end
+    end
+
+    # The columns each variable fills in positive atoms, as [relation,
+    # column] name pairs, keyed as types are.
+    def filled_columns =
+      scoped_literals.select { _1.first.is_a?(Syntax::Atom) }.flat_map do |atom, scope|
+        atom.args.filter_map { [key(_1.value.name, scope), [atom.relation, _1.column]] if _1.value.is_a?(Syntax::Var) }
+      end.group_by(&:first).transform_values { _1.map(&:last) }
+
+    # A constant is an integer literal under any number of parentheses and
+    # minus signs, or another literal under any number of parentheses (R6,
+    # R30): what Syntax.bare makes a Const. Any other expression stands for
+    # no column and is left alone.
+    def fit(expression:, relation:, column:)
+      case Syntax.bare(expression)
+      in Syntax::Const[value:] then fit_value(value:, shown: expression, relation: @relations.fetch(relation), name: column)
+      else nil
+      end
+    end
+
+    def fit_value(value:, shown:, relation:, name:)
+      column = relation.find_column(name)
+      where = "column #{name} of #{relation.name}"
+      root = column.root
+      if root.is_a?(Interval) && !(root.low..root.high).cover?(value)
+        error("#{shown} is outside #{root.low}..#{root.high}, the interval of #{where}")
+      end
+      return unless column.type.is_a?(Domain)
+
+      domain = column.type.relation
+      known = @known[domain]
+      return if known.nil? || known.key?(value)
+
+      error("#{shown} is not a known value of domain #{domain}, for #{where}")
     end
 
     # The function catalogue (R38).
