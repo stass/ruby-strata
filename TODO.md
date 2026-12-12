@@ -28,3 +28,17 @@ sections 12, 13 and 14 are sections 10, 11 and 12 here.
   large relation pays it each time; keeping frozen tables with eagerly
   built indexes on the model would remove it. Measure a loader first.
   Component: `lib/strata/query.rb`, `lib/strata/database.rb`.
+
+* [High] **References, known values, wider symbols and wider
+  statements.** Five additions a second user needs before it can adopt
+  Strata, designed in
+  [docs/design-parents-and-symbols.md](docs/design-parents-and-symbols.md)
+  and landed as its section 8 orders them: upper-case letters in
+  symbols with `symbol` and `is_symbol`; facts sources and `with`
+  stating any relation; constants checked against intervals and closed
+  domains, after experiment E2 on the first user's tables; parent
+  clauses as references, with the public schema interface. Each package
+  brings its LANGUAGE.md rules, spec cases and design.md edits.
+  Component: `lib/strata/lexer.rb`, `lib/strata/declarations.rb`,
+  `lib/strata/checker.rb`, `lib/strata/evaluator.rb`,
+  `lib/strata/database.rb`.

@@ -7,6 +7,12 @@ columns. Its specification is the language reference,
 [LANGUAGE.md](../LANGUAGE.md), which wins where it and this document
 disagree.
 
+Five additions a second user needs (a declared parent for a relation,
+constants checked against the values their columns can hold, symbols
+with upper-case letters, `symbol` and `is_symbol`, and rows added to
+any relation)
+are designed in [design-parents-and-symbols.md](design-parents-and-symbols.md).
+
 The engine is named Strata (section 11). Everything this document says
 about Strata's own speed and size is **provisional** until its first
 user's experiment E1 (section 1) has measured it; each such value says
