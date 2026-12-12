@@ -39,6 +39,18 @@ class StrataSharedSourceDatabase < Strata::Database
   def edit_source = sources.size
 end
 
+# A test-only database whose edits count as changed only relations no
+# rules source states and no rule derives, so a check after an edit of
+# any other relation reuses the nodes that read it.
+class StrataRulesBlindDatabase < Strata::Database
+  private
+
+  def earlier_for(changed)
+    ruled = program.facts.to_h { [_1.relation, true] }
+    super(changed.reject { |name, _| ruled.key?(name) || program.derived?(name) }.freeze)
+  end
+end
+
 # A test-only database whose model takes the rows of derived relations
 # from a check that does not see the rows edits added: a stale
 # derivation that leaves every stated relation and every finding right.
@@ -201,12 +213,30 @@ class StrataEditTest < Minitest::Test
     assert_match(/r\(x: 1\)/, error.message)
   end
 
-  def test_an_edit_of_a_relation_the_rules_state_or_derive_raises_row_error
-    db = database
-    assert_raises(Strata::RowError) { db.with(program[:k].row.new(x: :b)) }
-    assert_raises(Strata::RowError) { db.without(program[:k].row.new(x: :a)) }
-    error = assert_raises(Strata::RowError) { db.with(program[:d].row.new(x: 1)) }
-    assert_equal :d, error.relation
+  def test_a_refused_edit_gives_its_reason_before_a_long_row
+    long = "y" * 300
+    error = assert_raises(Strata::RowError) { database("s(name: \"#{long}\").\n").with(program[:s].row.new(name: long)) }
+    assert error.message.start_with?("an edit adding a row already stated changes nothing: s(name: \"yyy"), error.message
+    assert error.message.end_with?("..."), error.message
+  end
+
+  def test_an_edit_adds_rows_to_relations_the_rules_state_or_derive
+    k = program[:k].row
+    model = database.with(k.new(x: :b), program[:d].row.new(x: 7)).check!
+    assert_equal %i[a b], model.rows(:k).map(&:x)
+    assert_equal [1, 7], model.rows(:d).map(&:x)
+  end
+
+  def test_removing_a_row_a_rules_source_states_raises_row_error_naming_it
+    k = program[:k].row
+    db = database.with(k.new(x: :b))
+    ["k(x: :a).\n", ""].each do |facts|
+      error = assert_raises(Strata::RowError) { database(facts).without(k.new(x: :a)) }
+      assert_equal [:k, { x: :a }], [error.relation, error.pattern]
+      assert_equal "no edit may remove a row a rules source states: k(x: :a)", error.message
+    end
+    assert_raises(Strata::RowError) { db.replace(k.new(x: :a), k.new(x: :c)) }
+    assert_equal %i[a], db.without(k.new(x: :b)).rows(:k).map(&:x)
   end
 
   def test_an_edit_takes_only_rows_of_its_programs_relations
@@ -298,6 +328,7 @@ class StrataEditTest < Minitest::Test
   SEED = Integer(ENV.fetch("STRATA_SEED", Random.new_seed % (2**32)))
   SCENARIOS = 40
   BASES = StrataProgramGenerator::BASES
+  RELATIONS = [*BASES, *StrataProgramGenerator::LOWER, *StrataProgramGenerator::UPPER].freeze
   FIXED_RULES = "relation e0(a: integer, b: integer).\nrelation e1(a: integer, b: 0..4).\n"
 
   # Fixed scenarios each seeded failure shows in: a row stated twice and
@@ -322,32 +353,82 @@ class StrataEditTest < Minitest::Test
                     "d(a:, b:) if e1(a:), e1(a: b).\nf(a:, b:) if e0(a:, b:).\n",
              facts: ["e1(a: 0, b: 0).", "e1(a: 1, b: 1).", "e0(a: 1, b: 1)."], edits: [[:with, [:e0, 2, 2]]] }].freeze
 
+  STATING_RULES = <<~DL
+    relation e0(a: integer, b: integer).
+    relation d(a: integer, b: integer).
+    relation n(a: integer, b: integer).
+    relation c(a: integer, b: integer).
+    e0(a: 1, b: 1).
+    e0(a: 2, b: 2).
+    d(a:, b:) if e0(a:, b:), a > 1.
+    n(a:, b:) if e0(a:, b:), not d(a:, b:).
+    c(a:, b:) if e0(a:), b = count { d(a:, b: w), w >= 0 }.
+  DL
+
+  # Fixed scenarios of R23 and R57 the seeded failure shows in: a row
+  # added to a derived relation read through a negated atom, and one read
+  # inside an aggregate's braces; a row added to a domain the rules source
+  # states, which a row the rules source states dangles from; and a row a
+  # facts source states of a relation the rules source states, removed.
+  FIXED_STATING = [{ rules: STATING_RULES, facts: [], edits: [[:with, [:d, 1, 1]]] },
+                   { rules: STATING_RULES, facts: [], edits: [[:with, [:d, 2, 5]]] },
+                   { rules: "relation e0(a: integer, b: integer).\nrelation e1(a: e0, b: integer).\n" \
+                            "e0(a: 1, b: 1).\ne1(a: 3, b: 0).\n",
+                     facts: [], edits: [[:with, [:e0, 3, 0]]] },
+                   { rules: STATING_RULES, facts: ["e0(a: 3, b: 3)."], edits: [[:without, [:e0, 3, 3]]] }].freeze
+
   def scenario(seed)
     random = Random.new(seed)
-    facts, rules = StrataProgramGenerator.new(seed).call.partition { _1.text.match?(/\Ae\d\(/) }
-    stated = facts.map do |fact|
-      relation, a, b = fact.text.match(/\A(e\d)\(a: (\d+), b: (\d+)\)/).captures
-      [relation.to_sym, Integer(a), Integer(b)]
-    end
-    { rules: rules.join("\n").sub(/(relation e1\(a: \w+, b: )integer/) { "#{$1}0..4" },
-      facts: facts.map(&:text), edits: edits(random, stated.uniq) }
+    facts, rules = StrataProgramGenerator.new(seed).call.partition { fact?(_1) }
+    { rules: narrowed(rules), facts: facts.map(&:text), edits: edits(random, facts.map { row_of(_1) }.uniq) }
   end
+
+  # A scenario of R23 and R57: its rules source states some of the base
+  # rows and its facts source the others, split by position, so a row
+  # stated twice may be stated in both. Its edits add rows of every
+  # relation, derived ones included, and remove only rows the facts source
+  # or an earlier edit states and no rules source does. An added row
+  # reaches what reads its relation: a negated atom, an aggregate's
+  # braces, a domain column, or a rule.
+  def stating_scenario(seed)
+    random = Random.new(seed)
+    statements = StrataProgramGenerator.new(seed).call
+    free = statements.each_index.select { fact?(statements[_1]) && random.rand(2).zero? }
+    rules = statements.reject.with_index { |_, index| free.include?(index) }
+    ruled = rules.select { fact?(_1) }.map { row_of(_1) }
+    stated = statements.values_at(*free).map { row_of(_1) }.uniq - ruled
+    { rules: narrowed(rules), facts: statements.values_at(*free).map(&:text),
+      edits: edits(random, stated, relations: RELATIONS, ruled:) }
+  end
+
+  def fact?(statement) = statement.text.match?(/\Ae\d\(/)
+
+  def row_of(fact)
+    relation, a, b = fact.text.match(/\A(e\d)\(a: (\d+), b: (\d+)\)/).captures
+    [relation.to_sym, Integer(a), Integer(b)]
+  end
+
+  # The program text of statements, column b of e1 narrowed to 0..4.
+  def narrowed(statements) = statements.join("\n").sub(/(relation e1\(a: \w+, b: )integer/) { "#{$1}0..4" }
 
   # Edits that each change something: a list of [:with, row],
   # [:without, row] and [:replace, old, new], a row being [relation, a, b].
-  # Three scenarios in four edit one base relation only, so the nodes on
-  # the other's side are reused.
-  def edits(random, stated)
+  # Three scenarios in four edit one of the relations only, so the nodes
+  # that neither hold nor read it are reused. A row of stated may be
+  # removed; a row of ruled, which a rules source states, is neither
+  # removed nor added. A draw that finds no row to remove adds one
+  # instead, so every scenario has an edit.
+  def edits(random, stated, relations: BASES, ruled: [])
     left = stated
-    bases = random.rand(4).zero? ? BASES : [BASES.sample(random:)]
+    names = random.rand(4).zero? ? relations : [relations.sample(random:)]
     Array.new(1 + random.rand(4)).filter_map do
-      fresh = Array.new(20) { [bases.sample(random:), random.rand(7), random.rand(7)] }.find { !left.include?(_1) }
-      old = left.select { bases.include?(_1.first) }.sample(random:)
+      fresh = Array.new(20) { [names.sample(random:), random.rand(7), random.rand(7)] }
+              .find { !left.include?(_1) && !ruled.include?(_1) }
+      old = left.select { names.include?(_1.first) }.sample(random:)
       edit = case random.rand(3)
-             in 0 if fresh then [:with, fresh]
              in 1 if old then [:without, old]
              in 2 if old && fresh then [:replace, old, fresh]
-             else nil
+             else ([:with, fresh] if fresh)
              end
       edit&.tap { left = stated_after(left, _1) }
     end
@@ -362,6 +443,7 @@ class StrataEditTest < Minitest::Test
   end
 
   def scenarios = [*Array.new(SCENARIOS) { scenario(SEED + _1) }, *FIXED]
+  def stating_scenarios = [*Array.new(SCENARIOS) { stating_scenario(SEED + _1) }, *FIXED_STATING]
 
   # The outcomes of checks, under limits, along the line of databases
   # the edits make: the base and every second database after it are
@@ -441,7 +523,7 @@ class StrataEditTest < Minitest::Test
   # edited database reuses it. A limit on both is drawn between the two
   # counts, and another from one to a quarter past the larger.
   def small_limits(scenario, program, random:)
-    earlier = scenario.merge(edits: scenario[:edits].take(checked_after(scenario[:edits])[-2]))
+    earlier = scenario.merge(edits: scenario[:edits].take(checked_after(scenario[:edits]).fetch(-2, 0)))
     rows, steps = counts(rebuilt(earlier, program)).zip(counts(rebuilt(scenario, program))).map do |before, units|
       { edges: [before.sum, units.sum - 1, inside(units, random)].map { _1.clamp(1, nil) },
         between: between(before.sum, units.sum, random:), anywhere: up_to([before.sum, units.sum].max, random) }
@@ -469,9 +551,9 @@ class StrataEditTest < Minitest::Test
   # class given, checks otherwise than its rebuilt one, or whose edits
   # raise: every edit of a scenario changes something. With small, it
   # checks each scenario under the small limits drawn for it, each along
-  # its own line of edits.
-  def disagreeing(kind, graph: :itself.to_proc, small: false)
-    scenarios.each_with_index.filter_map do |kase, index|
+  # its own line of edits. The scenarios are scenarios unless given.
+  def disagreeing(kind, graph: :itself.to_proc, small: false, cases: scenarios)
+    cases.each_with_index.filter_map do |kase, index|
       program = graph.(Strata.program(text: kase[:rules]))
       edited_from = program.sources.size + 1
       draws = small ? small_limits(kase, program, random: limits_random(index)) : [Strata::Limits.new]
@@ -497,6 +579,45 @@ class StrataEditTest < Minitest::Test
 
   def test_edits_sharing_one_source_position_are_caught
     refute_empty disagreeing(StrataSharedSourceDatabase), "seed #{SEED}"
+  end
+
+  # R23 and R57: a database edited in any relation checks as one stating
+  # the rows the edits leave, the added ones as its last facts, and under
+  # small limits crosses them as that one does.
+  def test_a_database_edited_in_any_relation_checks_as_one_stating_the_rows_as_facts
+    assert_empty disagreeing(Strata::Database, cases: stating_scenarios), "seed #{SEED}"
+  end
+
+  def test_a_database_edited_in_any_relation_crosses_small_limits_as_one_stating_the_rows
+    assert_empty disagreeing(Strata::Database, small: true, cases: stating_scenarios), "seed #{SEED}"
+  end
+
+  def test_a_reused_node_reading_a_relation_the_rules_state_or_derive_is_caught
+    refute_empty disagreeing(StrataRulesBlindDatabase, cases: stating_scenarios), "seed #{SEED}"
+  end
+
+  # The generated scenarios of R23 and R57 each edit something, and the
+  # scenarios the properties run on add rows to a relation read through a
+  # negated atom, to one read inside an aggregate's braces and to a domain
+  # whose rows the rules source states. The fixed scenarios reach each
+  # whatever the seed; generated ones miss one now and then.
+  def test_stating_scenarios_add_rows_reaching_negation_aggregates_and_stated_domains
+    assert(Array.new(SCENARIOS) { stating_scenario(SEED + _1) }.all? { _1[:edits].any? }, "seed #{SEED}")
+    reached = stating_scenarios.flat_map do |kase|
+      rules = kase[:rules]
+      added = kase[:edits].filter_map { |operation, *rows| rows.last.first unless operation == :without }
+      readers = { negated: rules.scan(/not (\w+)\(/).flatten, aggregated: rules.scan(/\{ (\w+)\(/).flatten,
+                  domain: stated_domains(rules) }
+      readers.filter_map { |kind, names| kind if names.map(&:to_sym).intersect?(added) }
+    end
+    assert_equal %i[aggregated domain negated], reached.uniq.sort, "seed #{SEED}"
+  end
+
+  # The relations typing a column of a generated program's text whose
+  # rows its rules source states.
+  def stated_domains(rules)
+    domains = rules.scan(/relation \w+\(a: (\w+),/).flatten
+    domains.select { |name| rules.match?(/^#{name}\(a: \d+, b: \d+\)\.$/) }
   end
 
   # A test-only program whose graph hides one dependency edge: the last

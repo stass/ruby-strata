@@ -299,11 +299,10 @@ class StrataCliTest < Minitest::Test
     assert_equal strata(rules, "-f", facts, "-E").out, strata(rules, "-f", facts, "-d", "wide", "-d", "register").out
   end
 
-  def test_a_dumped_derived_relation_is_refused_as_facts
+  def test_a_dumped_derived_relation_given_back_as_facts_states_its_rows
     dumped = file("dumped.dl", strata(rules, "-f", facts, "-d", "wide").out)
-    run = strata(rules, "-f", dumped)
-    assert_equal 2, run.status
-    assert_match(/\A#{Regexp.escape(dumped)}:1:1: /, run.err)
+    assert_equal Run.new(status: 0, out: "wide(id: :mouse).\nwide(id: :tv).\n", err: ""),
+                 strata(rules, "-f", dumped, "-d", "wide")
   end
 
   def test_dump_and_dump_all_are_not_given_together

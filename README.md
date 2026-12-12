@@ -172,7 +172,7 @@ A finding is a `Data` with a `location` (file, line and column) and a `to_s`
 of one line, always printable ASCII. A `Strata::Violation` has `label`,
 `bindings` (the variables' values) and `rows` (the rows its atoms matched).
 An edit that changes nothing, such as adding a row that is already stated,
-raises `Strata::RowError`, so a test cannot pass by selecting the wrong row.
+or removes a row a rules source states, raises `Strata::RowError`, so a test cannot pass by selecting the wrong row.
 
 ```ruby
 puts broken.check

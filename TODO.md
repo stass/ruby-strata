@@ -29,14 +29,15 @@ sections 12, 13 and 14 are sections 10, 11 and 12 here.
   built indexes on the model would remove it. Measure a loader first.
   Component: `lib/strata/query.rb`, `lib/strata/database.rb`.
 
-* [High] **References, known values and wider statements.** The
-  additions a second user needs before it can adopt Strata, designed in
+* [High] **References and known values.** The additions a second user
+  needs before it can adopt Strata, designed in
   [docs/design-parents-and-symbols.md](docs/design-parents-and-symbols.md),
-  landing in its section 8's order. Remaining: facts sources and `with`
-  stating any relation; constants checked against intervals and closed
-  domains, after experiment E2 on the first user's tables; parent
-  clauses as references, with the public schema interface. Each package
-  brings its LANGUAGE.md rules, spec cases and design.md edits.
+  landing in its section 8 order. Remaining: constants checked against
+  intervals and closed domains, after experiment E2 on the first user's
+  tables; parent clauses as references, with the public schema
+  interface, whose package also extends the edit property of section 7
+  (`test/test_strata_edit.rb`, the stating scenarios) to additions
+  reaching a relation with a parent. Each package brings its LANGUAGE.md
+  rules, spec cases and design.md edits.
   Component: `lib/strata/parser.rb`, `lib/strata/declarations.rb`,
-  `lib/strata/checker.rb`, `lib/strata/evaluator.rb`,
-  `lib/strata/database.rb`.
+  `lib/strata/checker.rb`, `lib/strata/evaluator.rb`.

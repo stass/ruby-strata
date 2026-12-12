@@ -186,7 +186,7 @@ class TestStrataFront < Minitest::Test
     relation = program[:a]
     checked = program.constraints.first
     statement = checked.statement
-    [program.relations, program.facts, program.nodes, relation.columns, relation.clauses, relation.by_name,
+    [program.relations, program.facts, program.rules_stated, *program.rules_stated.keys, program.nodes, relation.columns, relation.clauses, relation.by_name,
      statement.body, statement.body.first.args, statement.body.last.body, program.facts.first.values,
      checked.types, *checked.types.keys, Strata.parse("a(x: 1).\n").first.atom.args].each { assert_predicate _1, :frozen? }
   end

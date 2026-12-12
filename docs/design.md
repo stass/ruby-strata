@@ -256,11 +256,14 @@ fields with equal counts both add.
 **What a file may hold.** The caller gives each source a role. A *rules*
 source holds declarations, rules, constraints and facts (closed
 vocabularies, base cases of recursion). A *facts* source is parsed with
-the fact grammar alone and may state only relations that no rules source
-states or derives. So no facts source can add a row to a relation the
-rules define, which could switch a constraint off unseen, and no
-per-table list of relations is needed. No facts file of the first
-user's tables states a relation a rules file defines, so every table passes as written.
+the fact grammar alone and may state rows of any relation (R23), adding
+to what the rules sources state and derive; only a rules source
+declares, derives and forbids. What the rules sources state stays: no
+edit removes it (R57), so their facts hold in every database of the
+program. A facts row restating one is a `Restated` finding (R22), and a
+domain value nothing expects shows in whatever is total over the domain
+(R17). The reasons are in
+[design-parents-and-symbols.md](design-parents-and-symbols.md) section 6.
 
 ## 5. The Ruby interface
 
@@ -473,8 +476,9 @@ db.replace(old, new)     # without(old).with(new)
 Each returns a new database and leaves `db` as it was. An edit that
 changes nothing is refused with `Strata::RowError`: adding a row already
 stated, removing one that is not. So a test whose edit no longer selects
-a row fails at the edit, not by passing for the wrong reason. Only
-relations a facts source may state can be edited (section 4), so the
+a row fails at the edit, not by passing for the wrong reason. An edit
+may add a row of any relation, as a facts source may state one, and
+remove any row but one a rules source states (section 4, R57), so the
 in-memory path obeys the same rule as the files.
 
 An edit takes rows of its database's program, built by their relation's
@@ -587,9 +591,9 @@ failure; `find` returns `nil` for "absent", and says so in its name.
 |---|---|---|
 | `SourceError` | a file cannot be read, is larger than the source limit, or is not UTF-8 | the path |
 | `ParseError` | a source or a query is not in the grammar | location |
-| `ProgramError` | a program, query or read is ill-formed: an unknown relation or column, a relation declared twice, a type clash (a query keyword or a pattern value of another base type than its variable or column included), an unsafe or once-used variable, recursion through `not` or an aggregate, a facts source stating a relation the rules define, a statement in `statements:` that is not a statement node or prints to text of another meaning (5.7) | location |
+| `ProgramError` | a program, query or read is ill-formed: an unknown relation or column, a relation declared twice, a type clash (a query keyword or a pattern value of another base type than its variable or column included), an unsafe or once-used variable, recursion through `not` or an aggregate, a statement in `statements:` that is not a statement node or prints to text of another meaning (5.7) | location |
 | `ValueError` | a Ruby value is not a Datalog value, a row lacks a column or names one its relation lacks, an edit is given anything but a row of its program, or `Strata.dump` anything but a row; a limit is not a positive `Integer`; a source `name:` is not a `String` or a list of `String`s as long as the texts | the value, or the column's name |
-| `RowError` | `fetch` finds none or several rows, or `find` several; a database is read for a relation a rule derives; an edit changes nothing or names a relation facts may not state | the relation and pattern |
+| `RowError` | `fetch` finds none or several rows, or `find` several; a database is read for a relation a rule derives; an edit changes nothing or removes a row a rules source states | the relation and pattern |
 | `Rejected` | `check!` on a database with findings | the findings |
 | `LimitError` | a check or a query crosses a limit (section 7.4) | the limit and where |
 
@@ -617,7 +621,7 @@ finding (section 6.3).
 A node's result is a function of the relations it reads. `db.with(row)`
 makes a database whose statements differ from its receiver's only in the
 relation of the row. When the new database is checked, a node none of
-whose inputs changed is not evaluated again: it is the earlier result. Parsing,
+whose relations or inputs changed is not evaluated again: it is the earlier result. Parsing,
 typing and planning belong to the program and are never repeated: when
 a program is built it computes, once, each node's relations, rules,
 what the node reads (its edges in the graph of section 6.1) and its
@@ -838,7 +842,7 @@ can fail.
 | naive against semi-naive | random safe, stratified programs give the same model under the semi-naive evaluator and a naive one that reruns every rule until nothing changes | a test-only evaluator that drops one delta join must be caught |
 | indexes | the same programs give the same model with index lookups replaced by scans | a test-only index that omits one row must be caught |
 | order independence | shuffling statements and body literals changes neither the model nor the findings | an unguarded division by a zero in the facts must be a `Failure` in every order |
-| edit equals rebuild | for random edits, `db.with(r).check` equals the check of a database built from scratch with the same rows, statistics included but for their `:reused` marks, under the default limits and under small ones, a crossed limit's message and location included | a test-only edit that removes only a row's first statement, a test-only graph that hides one dependency edge, one that hides the domains typing a node's columns, a reused node whose statistics lose its steps, and a reused node that does not charge its recorded steps must each be caught |
+| edit equals rebuild | for random edits, of any relation (R23, R57), `db.with(r).check` equals the check of a database built from scratch with the same rows, statistics included but for their `:reused` marks, under the default limits and under small ones, a crossed limit's message and location included | a test-only edit that removes only a row's first statement, a test-only graph that hides one dependency edge, one that hides the domains typing a node's columns, a reused node whose statistics lose its steps, a reused node that does not charge its recorded steps, and a reused node reading a relation the rules state or derive must each be caught |
 | round trip | `parse(print(tree)) == tree`; `parse(dump(rows)) == rows` | a printer that drops a column must be caught |
 | typing | a program that passes the type check never fails on a value's type | a seeded ill-typed comparison must be refused when the program is built |
 | limits and malformed input | mutated sources raise only `Strata::Error`, and every run ends within its limits | a runaway rule and a cross product must each raise `LimitError` naming the rule |
@@ -981,9 +985,10 @@ the run (Errors below). It is not loaded by `require "strata"`.
   facts in R61's order, strings written as themselves so that the text
   parses back, not made printable. A relation the program does not
   declare raises `ProgramError`. Given back with `--facts` to the same
-  rules, the dump of relations that no rule derives and no rules source
-  states is a database stating the same rows; a derived relation's rows
-  parse as facts but a facts source may not state them (R23). A dump is
+  rules, a dump is a database stating its rows (R23): a dumped row a
+  rules source states is restated (R22), and one a rule derives is
+  stated as well as derived, so the dump of relations that no rule
+  derives and no rules source states gives back the same rows. A dump is
   not given together with a query, nor `--dump` with `--dump-all`: each
   run writes one kind of output, and no option is ignored.
 * **Errors.** A `Strata::Error` (section 5.9) while building, checking,

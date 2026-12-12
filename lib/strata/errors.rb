@@ -60,9 +60,9 @@ module Strata
   end
 
   # A read finding no row or several where it wants one (docs/design.md
-  # section 5.3), or an edit that changes nothing or names a relation it
-  # may not (R55, R57). relation is the relation's name and pattern the
-  # column values the read or edit gave.
+  # section 5.3), or an edit that changes nothing or removes a row a
+  # rules source states (R55, R57). relation is the relation's name and
+  # pattern the column values the read or edit gave.
   class RowError < Error
     attr_reader :relation, :pattern
 

@@ -487,21 +487,56 @@ module StrataSpec
     ),
 
     Case.new(
-      rule: :R23, title: "a facts source may not state a derived relation",
+      rule: :R23, title: "a facts source may state a row of a derived relation",
       rules: <<~'DL',
         relation a(x: integer).
         relation b(x: integer).
+        relation c(x: integer).
         a(x: 1).
         b(x:) if a(x:).
+        c(x:) if b(x:).
       DL
       facts: ["b(x: 2).\n"],
-      expect: { error: :ProgramError, stage: :database }
+      expect: { rows: { b: [{ x: 1 }, { x: 2 }], c: [{ x: 1 }, { x: 2 }] } }
     ),
     Case.new(
-      rule: :R23, title: "a facts source may not state a relation a rules source states",
+      rule: :R23, title: "a facts source may state a row a rule derives",
+      rules: "relation a(x: integer).\nrelation b(x: integer).\na(x: 1).\nb(x:) if a(x:).\n",
+      facts: ["b(x: 1).\n"],
+      expect: { rows: { b: [{ x: 1 }] } }
+    ),
+    Case.new(
+      rule: :R23, title: "a row a rule derives, stated twice by a facts source, is restated",
+      rules: "relation a(x: integer).\nrelation b(x: integer).\na(x: 1).\nb(x:) if a(x:).\n",
+      facts: ["b(x: 1).\nb(x: 1).\n"],
+      expect: { findings: [{ restated: [:b, { x: 1 }], first: [1, 1], at: [2, 1] }] }
+    ),
+    Case.new(
+      rule: :R23, title: "a facts source may state a row of a relation a rules source states",
       rules: "relation k(x: symbol).\nk(x: :a).\n",
       facts: ["k(x: :b).\n"],
-      expect: { error: :ProgramError, stage: :database }
+      expect: { rows: { k: [{ x: :a }, { x: :b }] } }
+    ),
+    Case.new(
+      rule: :R23, title: "a facts source stating a row a rules source states restates it",
+      rules: "relation k(x: symbol).\nk(x: :a).\n",
+      facts: ["\n\nk(x: :a).\n"],
+      expect: { findings: [{ restated: [:k, { x: :a }], first: [2, 1], at: [3, 1] }] }
+    ),
+    Case.new(
+      rule: :R23, title: "a row restated in a rules source and a facts source is found in source order",
+      rules: "relation k(x: symbol).\nk(x: :a).\nk(x: :a).\n",
+      facts: ["k(x: :a).\n"],
+      expect: { findings: [
+        { restated: [:k, { x: :a }], first: [2, 1], at: [3, 1] },
+        { restated: [:k, { x: :a }], first: [2, 1], at: [1, 1] }
+      ] }
+    ),
+    Case.new(
+      rule: :R23, title: "a domain a rules source states takes a value a facts source states",
+      rules: "relation k(x: symbol).\nrelation e(x: k).\nk(x: :a).\n",
+      facts: ["k(x: :b).\ne(x: :b).\n"],
+      expect: { rows: { k: [{ x: :a }, { x: :b }], e: [{ x: :b }] } }
     ),
     Case.new(
       rule: :R23, title: "a facts source may state a relation the rules only declare",

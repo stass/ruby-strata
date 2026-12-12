@@ -26,7 +26,7 @@ completed, and not as a feature beside it.
 | A constant must be a possible value of its column | typing, which already checks a constant's base type | R30, R63 |
 | A symbol is a colon and letters, digits and underscores | R7, which tied a symbol's spelling to a relation's | R7, R56 |
 | Text and symbols convert both ways | `string`, which converts one way | R37, R38, R39 |
-| A database adds statements to its program and never takes one away | R23 and R57, which let it add only to some relations | R23, R55, R57 |
+| A database adds statements to its program and never takes one away: a facts source or an edit states a row of any relation, and no edit removes a row a rules source states | the statement (R22), which a facts source or an edit makes as a rules source does | R23, R55, R57 |
 
 Left out, each for want of a need that pays for it:
 
@@ -332,11 +332,11 @@ the spelling pattern of section 4.
 
 ### 6.1 The rules
 
-Today a facts source and an edit may touch only relations the rules
-neither state nor derive (R23, R57). The second user's negative tests
+Confining a facts source and an edit to relations the rules neither
+state nor derive would refuse the second user's negative tests, which
 add rows to relations the rules state and derive. Letting `with` do so
-while a facts source may not would split one rule into two; instead the
-one rule changes:
+while a facts source may not would split one rule into two; instead one
+rule covers both:
 
 **R23.** A facts source may state rows of any relation.
 
@@ -351,9 +351,9 @@ facts sources, edits) already covers a row stated in several places,
 and a row a rule derives may be stated, as a rules source could always
 do.
 
-So the files and the Ruby interface still obey one rule, as design.md
-section 5.6 requires, and it is simpler than the one it replaces:
-anything may be added; what the program states stays.
+So the files and the Ruby interface obey one rule, as design.md
+section 5.6 requires: anything may be added; what the program states
+stays.
 
 ### 6.2 What the program's statements guarantee
 
@@ -366,11 +366,11 @@ follow by construction, with no check to maintain them:
 * An edit undoes exactly what facts sources and edits did: a row added
   by `with` can be removed by `without`, whatever its relation.
 
-What R23 gave up is a guard against a facts file restating or
-extending a vocabulary by mistake. A restated row is still a `Restated`
-finding (R22), and an added domain value that nothing expects shows in
-whatever is total over the domain (`Missing`, R17). A role is still
-what a source may hold (R2): only a rules source declares, derives and
+R23 does not guard against a facts file restating or extending a
+vocabulary by mistake. A restated row is a `Restated` finding (R22),
+and an added domain value that nothing expects shows in whatever is
+total over the domain (`Missing`, R17). A role is what a source may
+hold (R2): only a rules source declares, derives and
 forbids.
 
 ### 6.3 Evaluation
@@ -384,11 +384,10 @@ through negation and aggregates alike because reuse is by whole node.
 There is no bookkeeping per row and none is added; the second user's
 measurement of edits was made with node reuse alone.
 
-Implementation: `lib/strata/database.rb` drops the refusal in
-`Database.build` and in `Database#edit` refuses only the removal of a
-row the program's facts state; `Program#fixed_relations` goes with
-them. The evaluator already takes stated rows for a relation that also
-has rules.
+Implementation: `Database.build` (`lib/strata/database.rb`) refuses no
+relation, and `Database#edit` refuses only the removal of a row the
+program's facts state. The evaluator takes stated rows for a relation
+that also has rules as it takes a rules source's.
 
 ## 7. Tests
 

@@ -9,23 +9,30 @@ require_relative "checker"
 require_relative "compile"
 
 module Strata
-  # A row a rules source states (R19, R21): the relation, the values in
-  # column order and the location of its statement (R51).
-  Stated = Data.define(:relation, :values, :at)
+  # A row a source or an edit states (R19, R21, R23, R55): the relation,
+  # the values in column order and the location of its statement (R51).
+  # A Stated says nothing of which source stated it; Program#rules_stated
+  # holds the keys of the rows a rules source states.
+  Stated = Data.define(:relation, :values, :at) do
+    # The row's key, [relation, values]: what identifies a stated row
+    # whatever states it.
+    def key = [relation, values].freeze
+  end
 
   # A program: declarations, stated rows, rules and constraints, parsed,
   # resolved, typed and stratified (docs/design.md section 7.1).
   # relations maps each name to its Relation in declaration order; facts
-  # lists the stated rows in statement order (R22); rules and constraints
-  # hold one Checked each; nodes lists the nodes of R44, each a Node with
-  # its compiled chains, every node after the nodes it depends on; checks
-  # holds one compiled Check for each constraint, in statement order;
-  # sources names the rules sources in order. Every chain is compiled
-  # when the program is built and shared by every database and check of
-  # the program (design section 6.2). The nodes and checks are derived
-  # from the rules and constraints, so a program is built only by build
-  # and never copied with members changed.
-  Program = Data.define(:relations, :facts, :rules, :constraints, :nodes, :checks, :sources) do
+  # lists the stated rows in statement order (R22). rules_stated holds the
+  # key of each of them: the rows no edit may remove (R57). rules and
+  # constraints hold one Checked each; nodes lists the nodes of R44, each
+  # a Node with its compiled chains, every node after the nodes it depends
+  # on; checks holds one compiled Check for each constraint, in statement
+  # order; sources names the rules sources in order. Every chain is
+  # compiled when the program is built and shared by every database and
+  # check of the program (design section 6.2). The nodes and checks are
+  # derived from the rules and constraints, so a program is built only by
+  # build and never copied with members changed.
+  Program = Data.define(:relations, :facts, :rules_stated, :rules, :constraints, :nodes, :checks, :sources) do
     # The relation of a name, with its row class (docs/design.md section
     # 5.2); raises ProgramError when no relation has that name.
     def [](name) = relations.fetch(name) { raise ProgramError, "no relation #{name.inspect} is declared" }
@@ -37,10 +44,6 @@ module Strata
 
     # Whether a rule derives rows of the relation of this name (R24).
     def derived?(name) = rules.any? { _1.statement.head.relation == name }
-
-    # The relations a facts source may not state (R23): those the rules
-    # sources state or a rule derives.
-    def fixed_relations = [*facts.map(&:relation), *rules.map { _1.statement.head.relation }].to_h { [_1, true] }
 
     # The program of a list of statements, in the order the sources give
     # them.
@@ -57,8 +60,9 @@ module Strata
         Compile.node(names, reads: graph.reads(names), deriving:, relations:)
       end
       checks = constraints.map { Compile.constraint(_1, relations:) }
-      new(relations:, facts:, rules: rules.freeze, constraints: constraints.freeze, nodes: nodes.freeze,
-          checks: checks.freeze, sources: sources.freeze)
+      rules_stated = facts.to_h { [_1.key, true] }.freeze
+      new(relations:, facts:, rules_stated:, rules: rules.freeze, constraints: constraints.freeze,
+          nodes: nodes.freeze, checks: checks.freeze, sources: sources.freeze)
     end
 
     # R47: a label names one constraint and no relation.

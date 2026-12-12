@@ -266,11 +266,11 @@ made. Inner facts of a block
 count like any other. A row a rule derives is never a statement, so
 deriving a stated row is not a restatement.
 
-**R23. What a facts source may state.** A facts source may state only
-relations that no rules source states and no rule derives; a fact of any
-other relation in a facts source raises `ProgramError` when the database
-is built. A rules source may state any relation, including one its
-rules derive.
+**R23. What a facts source may state.** A facts source, like a rules
+source, may state rows of any relation, including one a rules source
+states and one a rule derives. Such a row is a statement like any other
+(R22): one a rules source also states is restated, and one a rule
+derives is stated as well as derived.
 
 ## 5. Rules
 
@@ -658,9 +658,12 @@ string later changes no row. Any other value (`nil`, a `Float`, an
 unknown column raises `ValueError`. A value of the wrong base type for its column, or outside
 its interval, is accepted and becomes a finding (R20).
 
-**R57. Editable relations.** Only relations a facts source may state
-(R23) can be edited; an edit naming any other relation raises
-`RowError`.
+**R57. What an edit may change.** `with` takes rows of any relation, as
+a facts source may state them (R23). `without` and `replace` remove only
+a row that no rules source states; removing a row a rules source states
+raises `RowError`, so every database of a program states its rules
+sources' facts. A row a facts source or an edit states can be removed
+when no rules source also states it, whatever its relation.
 
 ## 13. Queries
 
@@ -766,9 +769,9 @@ none.
 |---|---|---|
 | `SourceError` | building a program, database or query: a source not UTF-8, holding NUL, or too long | R1, R58 |
 | `ParseError` | building a program, database or query: text outside the grammar | R2 to R9, R19, R21, R25, R32, R41, R46 |
-| `ProgramError` | building a program, database or query: an ill-formed program | R12 to R15, R19, R21, R23 to R30, R38, R42, R45, R46, R47, R58 |
+| `ProgramError` | building a program, database or query: an ill-formed program | R12 to R15, R19, R21, R24 to R30, R38, R42, R45, R46, R47, R58 |
 | `ValueError` | building a row, binding a query keyword or printing a statement's constant: not a Strata value; `Strata.dump` given anything but a row; a source `name:` that is not a String or a list of Strings as long as the texts | R51, R56, R58, R61 |
-| `RowError` | an edit that changes nothing or names a relation it may not; `fetch` finding no row or several | R55, R57 |
+| `RowError` | an edit that changes nothing or removes a row a rules source states; `fetch` finding no row or several | R55, R57 |
 | `Rejected` | `check!` on a database with findings | R54 |
 | `LimitError` | building (R8, R59), checking or querying (R60) past a limit | R8, R59, R60 |
 

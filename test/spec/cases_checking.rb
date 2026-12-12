@@ -501,16 +501,137 @@ module StrataSpec
     ),
 
     Case.new(
-      rule: :R57, title: "a derived relation cannot be edited",
-      rules: "relation a(x: integer).\nrelation b(x: integer).\nb(x:) if a(x:).\n",
+      rule: :R57, title: "with takes a row of a relation a rules source states",
+      rules: "relation k(x: symbol).\nk(x: :a).\n",
+      edits: [[:with, [:k, { x: :b }]]],
+      expect: { rows: { k: [{ x: :a }, { x: :b }] } }
+    ),
+    Case.new(
+      rule: :R57, title: "with takes a row of a derived relation, and what reads it sees the row",
+      rules: <<~'DL',
+        relation a(x: integer).
+        relation b(x: integer).
+        relation c(x: integer).
+        a(x: 1).
+        b(x:) if a(x:).
+        c(x:) if b(x:).
+      DL
+      edits: [[:with, [:b, { x: 2 }]]],
+      expect: { rows: { b: [{ x: 1 }, { x: 2 }], c: [{ x: 1 }, { x: 2 }] } }
+    ),
+    Case.new(
+      rule: :R57, title: "with takes a row a rule derives and nothing states",
+      rules: "relation a(x: integer).\nrelation b(x: integer).\na(x: 1).\nb(x:) if a(x:).\n",
       edits: [[:with, [:b, { x: 1 }]]],
+      expect: { rows: { b: [{ x: 1 }] } }
+    ),
+    Case.new(
+      rule: :R57, title: "a row a rule derives, added by with, is stated and can be added only once",
+      rules: "relation a(x: integer).\nrelation b(x: integer).\na(x: 1).\nb(x:) if a(x:).\n",
+      edits: [[:with, [:b, { x: 1 }]], [:with, [:b, { x: 1 }]]],
       expect: { error: :RowError, stage: :edit }
     ),
     Case.new(
-      rule: :R57, title: "a relation a rules source states cannot be edited",
+      rule: :R57, title: "a row a rule derives, added by with and removed by without, stays derived",
+      rules: "relation a(x: integer).\nrelation b(x: integer).\na(x: 1).\nb(x:) if a(x:).\n",
+      edits: [[:with, [:b, { x: 1 }]], [:without, [:b, { x: 1 }]]],
+      expect: { rows: { b: [{ x: 1 }] } }
+    ),
+    Case.new(
+      rule: :R57, title: "with of a row a rules source states is refused as already stated",
       rules: "relation k(x: symbol).\nk(x: :a).\n",
-      edits: [[:with, [:k, { x: :b }]]],
+      edits: [[:with, [:k, { x: :a }]]],
       expect: { error: :RowError, stage: :edit }
+    ),
+    Case.new(
+      rule: :R57, title: "without of a row a rules source states is refused",
+      rules: "relation k(x: symbol).\nk(x: :a).\nk(x: :b).\n",
+      edits: [[:without, [:k, { x: :a }]]],
+      expect: { error: :RowError, stage: :edit }
+    ),
+    Case.new(
+      rule: :R57, title: "replace of a row a rules source states is refused",
+      rules: "relation k(x: symbol).\nk(x: :a).\n",
+      edits: [[:replace, [:k, { x: :a }], [:k, { x: :b }]]],
+      expect: { error: :RowError, stage: :edit }
+    ),
+    Case.new(
+      rule: :R57, title: "without of a row a rules source and a facts source both state is refused",
+      rules: "relation k(x: symbol).\nk(x: :a).\n",
+      facts: ["k(x: :a).\n"],
+      edits: [[:without, [:k, { x: :a }]]],
+      expect: { error: :RowError, stage: :edit }
+    ),
+    Case.new(
+      rule: :R57, title: "without removes a row an edit added to a relation a rules source states",
+      rules: "relation k(x: symbol).\nk(x: :a).\n",
+      edits: [[:with, [:k, { x: :b }]], [:without, [:k, { x: :b }]]],
+      expect: { rows: { k: [{ x: :a }] } }
+    ),
+    Case.new(
+      rule: :R57, title: "without removes a row a facts source states of a relation a rules source states",
+      rules: "relation k(x: symbol).\nk(x: :a).\n",
+      facts: ["k(x: :b).\n"],
+      edits: [[:without, [:k, { x: :b }]]],
+      expect: { rows: { k: [{ x: :a }] } }
+    ),
+    Case.new(
+      rule: :R57, title: "replace exchanges a row an edit added to a derived relation",
+      rules: "relation a(x: integer).\nrelation b(x: integer).\na(x: 1).\nb(x:) if a(x:).\n",
+      edits: [[:with, [:b, { x: 2 }]], [:replace, [:b, { x: 2 }], [:b, { x: 3 }]]],
+      expect: { rows: { b: [{ x: 1 }, { x: 3 }] } }
+    ),
+    Case.new(
+      rule: :R57, title: "without of a row a rule derives and nothing states is refused",
+      rules: "relation a(x: integer).\nrelation b(x: integer).\na(x: 1).\nb(x:) if a(x:).\n",
+      edits: [[:without, [:b, { x: 1 }]]],
+      expect: { error: :RowError, stage: :edit }
+    ),
+    Case.new(
+      rule: :R57, title: "a row added to a relation a rules source states reaches a negated atom",
+      rules: <<~'DL',
+        relation u(x: symbol).
+        relation k(x: symbol).
+        relation v(x: symbol).
+        u(x: :a).
+        u(x: :b).
+        k(x: :a).
+        v(x:) if u(x:), not k(x:).
+      DL
+      edits: [[:with, [:k, { x: :b }]]],
+      expect: { rows: { v: [] } }
+    ),
+    Case.new(
+      rule: :R57, title: "a row added to a derived relation reaches an aggregate",
+      rules: <<~'DL',
+        relation a(x: integer).
+        relation b(x: integer).
+        relation n(c: integer).
+        a(x: 1).
+        b(x:) if a(x:).
+        n(c:) if a(x: 1), c = count { b(x: y), y > 0 }.
+      DL
+      edits: [[:with, [:b, { x: 2 }]]],
+      expect: { rows: { n: [{ c: 2 }] } }
+    ),
+    Case.new(
+      rule: :R57, title: "a row added to a domain a rules source states admits a value",
+      rules: "relation k(x: symbol).\nrelation e(x: k).\nk(x: :a).\ne(x: :a).\n",
+      edits: [[:with, [:e, { x: :b }]], [:with, [:k, { x: :b }]]],
+      expect: { rows: { e: [{ x: :a }, { x: :b }] } }
+    ),
+    Case.new(
+      rule: :R57, title: "a value added to a domain a rules source states keeps a rules row from dangling",
+      rules: "relation k(x: symbol).\nrelation e(x: k).\nk(x: :a).\ne(x: :b).\n",
+      edits: [[:with, [:k, { x: :b }]]],
+      expect: { findings: [] }
+    ),
+    Case.new(
+      rule: :R57, title: "a facts value removed from a domain a rules source states leaves a rules row dangling",
+      rules: "relation k(x: symbol).\nrelation e(x: k).\nk(x: :a).\ne(x: :b).\n",
+      facts: ["k(x: :b).\n"],
+      edits: [[:without, [:k, { x: :b }]]],
+      expect: { findings: [{ dangling: [:e, { x: :b }], column: :x }] }
     ),
 
     Case.new(
