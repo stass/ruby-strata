@@ -18,12 +18,6 @@ sections 12, 13 and 14 are sections 10, 11 and 12 here.
   Sharing a reused relation's frozen table (rows, membership and
   indexes) would remove the copy; measure first. Component:
   `lib/strata/evaluator.rb`, `lib/strata/store.rb`.
-* [Low] **R52 leaves a tie across relations.** Two findings of the same
-  kind, location and order key in different relations, such as one edit
-  stating two rows of equal values in different relations that both
-  dangle at the same position, are in an order that is deterministic
-  but that R52 does not give. Name the relation as a tiebreak.
-  Component: `lib/strata/evaluator.rb`, LANGUAGE.md R52.
 
 ## Planned features
 

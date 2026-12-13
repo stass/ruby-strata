@@ -157,7 +157,10 @@ relation whose columns are all parent columns says `some`.
 * **R52.** `Dangling` findings of one location order by row (R11), then
   by the position of the reference's first column, then by its number of
   columns, then a column's domain before a one-column parent on that
-  column, the one tie the other keys leave.
+  column, the one tie the other keys leave within a relation. Rows of
+  one edit in different relations share a location; their findings
+  order first by relation name, for `Misfit` as for `Dangling`, so rows
+  of different relations are never compared.
 * **R21.** Blocks are unchanged.
 
 ### 2.6 The interface

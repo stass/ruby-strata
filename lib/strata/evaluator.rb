@@ -301,10 +301,7 @@ module Strata
     # R20 for one row: its misfits, and each reference whose columns'
     # values are not the first values of a row of its target. A misfit in
     # one of the columns is the row's finding there, so that reference
-    # gives none. A row's findings share its row Data and sort key. R52
-    # orders a Dangling by row, the reference's first column and its
-    # width, then by the reference's place in Relation#references, which
-    # puts a column's domain before a one-column parent on the same column.
+    # gives none. A row's findings share its row Data and sort key.
     def fit(relation, values, probes)
       misfits = relation.columns.each_with_index.filter_map do |column, position|
         position if misfit?(column, values[position])
@@ -314,15 +311,22 @@ module Strata
       end
       return if misfits.empty? && dangling.empty?
 
-      at = row_location(relation.name, values)
+      name = relation.name
+      at = row_location(name, values)
       key = Order.row_key(values)
-      row = row_data(relation.name, values)
-      misfits.each { report(Misfit, at:, order: [key, _1], row:, column: relation.columns[_1].name) }
+      row = row_data(name, values)
+      # R52: a Misfit by row, then column; a Dangling by row, the
+      # reference's first column, its width, then its place in
+      # Relation#references (a column's domain before a one-column parent
+      # on that column). Both begin with the relation's name, which orders
+      # the rows one edit adds to different relations, so rows of different
+      # relations are never compared.
+      misfits.each { report(Misfit, at:, order: [name, key, _1], row:, column: relation.columns[_1].name) }
       dangling.each do |probe|
-        report(Dangling, at:, order: [key, probe.positions.first, probe.positions.size, probe.place],
+        report(Dangling, at:, order: [name, key, probe.positions.first, probe.positions.size, probe.place],
                          row:, columns: probe.reference.columns, target: probe.reference.target)
       end
-      @unclean[relation.name] = true
+      @unclean[name] = true
     end
 
     def misfit?(column, value)

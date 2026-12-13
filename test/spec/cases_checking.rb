@@ -398,6 +398,31 @@ module StrataSpec
       edits: [[:with, [:r, { x: 12 }], [:r, { x: 11 }]]],
       expect: { findings: [{ misfit: [:r, { x: 11 }], column: :x }, { misfit: [:r, { x: 12 }], column: :x }] }
     ),
+    Case.new(
+      rule: :R52, title: "misfits of equal rows in two relations at one edit order by relation name",
+      rules: "relation b(x: 0..9).\nrelation a(x: 0..9).\n",
+      edits: [[:with, [:b, { x: 10 }], [:a, { x: 10 }]]],
+      expect: { findings: [{ misfit: [:a, { x: 10 }], column: :x }, { misfit: [:b, { x: 10 }], column: :x }] }
+    ),
+    Case.new(
+      rule: :R52, title: "misfits of rows in two relations at one edit order by relation name, then by row",
+      rules: "relation b(x: 0..9).\nrelation a(x: 0..9).\n",
+      edits: [[:with, [:b, { x: 11 }], [:a, { x: :z }], [:b, { x: 10 }]]],
+      expect: { findings: [
+        { misfit: [:a, { x: :z }], column: :x },
+        { misfit: [:b, { x: 10 }], column: :x },
+        { misfit: [:b, { x: 11 }], column: :x }
+      ] }
+    ),
+    Case.new(
+      rule: :R52, title: "dangling equal rows in two relations at one edit order by relation name",
+      rules: "relation d(n: symbol).\nrelation b(x: d).\nrelation a(x: d).\n",
+      edits: [[:with, [:b, { x: :z }], [:a, { x: :z }]]],
+      expect: { findings: [
+        { dangling: [:a, { x: :z }], columns: [:x], target: :d },
+        { dangling: [:b, { x: :z }], columns: [:x], target: :d }
+      ] }
+    ),
 
     Case.new(
       rule: :R56, title: "nil is no value",

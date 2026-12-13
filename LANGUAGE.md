@@ -674,7 +674,10 @@ declaration; `Dangling` by row, then by the position of the reference's
 first column in the declaration, then by the reference's number of
 columns, a column's domain before a one-column parent on that column;
 `Duplicate` and `Missing` by the clause's position in
-the declaration, then by the key's values in key order.
+the declaration, then by the key's values in key order. Rows of
+different relations share a location only when one edit adds them;
+their `Misfit` and `Dangling` findings order first by relation name,
+then as above, so rows of different relations are never compared.
 
 **R53. Printable reports.** A finding's `to_s` and an error's message are
 one line `file:line:column: message` of printable ASCII (bytes 0x20 to
