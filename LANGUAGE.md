@@ -55,8 +55,8 @@ reserved: where a name is expected, one of them raises `ParseError`.
 `relation` and `forbid` begin a declaration or a constraint only at the
 start of a statement and followed by a name; anywhere else they are
 ordinary names, so a column may be called `relation`. Every other word
-(`one`, `lone`, `some`, `per`, `in`, `count`, `sum`, `min`, `max`, the type
-and function names) is an ordinary name outside the place that gives it a
+(`one`, `lone`, `some`, `per`, `in`, `count`, `sum`, `min`, `max`, `join`,
+the type and function names) is an ordinary name outside the place that gives it a
 meaning. An upper-case letter outside a symbol, string or comment starts
 no token (R3).
 
@@ -350,8 +350,8 @@ stated and derived, is one row.
 least twice in its scope; a variable that occurs once raises
 `ProgramError`, since the usual cause is a misspelt join variable. The
 scope of a variable local to an aggregate (R42) is that aggregate's
-braces together with the `x` of its `sum(x)`, `min(x)` or `max(x)`; the
-scope of every other variable is the whole rule, head included. In a
+braces together with the `x` of its `sum(x)`, `min(x)` or `max(x)` and
+the `w` of its `join(w, sep)` (R65); the scope of every other variable is the whole rule, head included. In a
 constraint (R47) and in a query (R58) a variable may occur once.
 
 **R28. Safety.** Every variable must be bound. Outside aggregate braces a
@@ -383,7 +383,8 @@ binds it, or the keyword value bound to it. Two base types on one
 variable raise `ProgramError`, and so do: a constant in an atom whose
 base type is not the column's; a head expression whose base type is not
 its column's; a comparison between two base types; an operator or
-function argument of the wrong base type (R33 to R38).
+function argument of the wrong base type (R33 to R38). A variable bound
+by a `join` is a string (R65).
 
 A constant *stands for* a column when it is the term of that column in
 a positive or negated atom, inside aggregate braces or outside, or the
@@ -398,7 +399,8 @@ and `-` signs (R6), or a symbol or string literal under any number of
 parentheses, so `(99)`, `-1`, `-(1)` and `-(-9)` are constants; any
 other expression stands for no column. A constant that reaches a column
 only through a variable that `=` binds and that fills no column of a
-positive atom (`h(k:) if k = :zz, not r(k:).`) stands for no column. A
+positive atom (`h(k:) if k = :zz, not r(k:).`) stands for no column,
+and neither does the separator of a `join` (R65). A
 constant that stands for a column and lies outside the
 interval the column's type leads to (R13, through domains) raises
 `ProgramError`, in rules, constraints and queries alike. Comparisons by
@@ -516,11 +518,13 @@ result of magnitude 2^64 or more; `band`, `bor`, `bxor`, `shl`, `shr`,
 `hex` or `oct` has a negative operand; `shl` has a left operand above 0
 and a count of 64 or more; `cat` or `string` gives a string over 65,536
 bytes; `hex` or `oct` has a width above 65,536; `symbol` has an operand
-that is not a symbol name (R7). A
+that is not a symbol name (R7); a `join` aggregate (R65) gives a string
+over 65,536 bytes. A
 `Failure` finding names the `operation` (`:+`, `:-`, `:*`, `:/`, `:mod`,
-the function's name as a symbol, or `:sum`) and its `operands`: the
-operand values in order, or for `sum` a one-element list holding the
-exact total.
+the function's name as a symbol, `:sum` or `:join`) and its `operands`:
+the operand values in order, or for `sum` a one-element list holding the
+exact total, and for `join` one holding the number of bytes the result
+would have.
 
 **R40. When a failure counts.** A body is evaluated for each combination
 of rows matching its positive atoms outside braces.
@@ -547,10 +551,14 @@ when no further row can be derived.
 ## 8. Aggregates
 
 **R41. Aggregate form.** An aggregate is a literal `v = count { body }`,
-`v = sum(x) { body }`, `v = min(x) { body }` or `v = max(x) { body }`,
-with a single variable v on the left of `=`. An aggregate anywhere else
-(inside an expression, on the right of a comparison, in a head, inside
-another aggregate's braces) raises `ParseError`. The braces hold one or
+`v = sum(x) { body }`, `v = min(x) { body }`, `v = max(x) { body }` or
+`v = join(w, sep) { body }` (R65), with a single variable v on the left
+of `=`. An aggregate anywhere else (inside an expression, on the right of
+a comparison, in a head, inside another aggregate's braces) raises
+`ParseError`. No function is named `join` (R38), so after `v = join(`
+the parser reads a `join`: a variable, a comma, a string literal, `)`
+and `{`; anything else there raises `ParseError` at the first token that
+does not fit. The braces hold one or
 more literals, each a positive atom, a negated atom or a comparison, in
 any mix (none of them need be an atom). v stands outside the braces: if
 the name v also occurs inside them, that occurrence is shared (R42). If
@@ -565,7 +573,7 @@ this aggregate, and the fold is computed once for each value it has
 there. Every other variable inside the braces is local: it is bound
 inside (R28) and does not bind anything outside, and a name local to
 two aggregates is two unrelated variables. The x of `sum(x)`,
-`min(x)` and `max(x)` must be local and bound by a positive atom inside
+`min(x)` and `max(x)` and the w of `join(w, sep)` must be local and bound by a positive atom inside
 the braces; otherwise `ProgramError`.
 
 **R43. Folds.** The fold runs over the braces' solutions: each
@@ -577,8 +585,11 @@ distinct values: two solutions with equal x both count and both add.
 of x over the solutions, `0` for none, and fails when the exact total
 has magnitude 2^64 or more. `min(x)` and `max(x)` are the least and
 greatest x by R11; over no solutions the aggregate literal is false and
-the outer binding is dropped. `count` and `sum` give integers (`sum`
-needs an integer x); `min` and `max` give x's base type.
+the outer binding is dropped. `join(w, sep)` is the texts of w in R11
+order with sep between them, `""` for none (R65). `count` and `sum` give
+integers (`sum` needs an integer x); `min` and `max` give x's base type;
+`join` gives a string and needs a string or symbol w, so an integer w
+raises `ProgramError`.
 
 ## 9. Stratification and evaluation order
 
@@ -943,13 +954,48 @@ A row's values need no check of R56: a constant of the fact grammar is
 a Strata value, and a value of the wrong base type for its column, or
 outside its interval, becomes a finding located at the fact (R20).
 
+## 19. Joining text
+
+**R65. `join`.** `s = join(w, sep) { body }` is an aggregate (R41). w
+is a variable local to the braces and bound by a positive atom inside
+them (R42), of base type string or symbol; `sep` is a string literal
+(R8), which may be empty. The result is a string: the texts of w over
+the braces' solutions (R43), in the R11 order of w's values, with `sep`
+between each two. The text of a string is the string and the text of a
+symbol its name without the colon, as `string` gives it (R37). Each
+solution contributes, so a value two solutions give appears twice. Over
+one solution the result is that value's text; over no solutions it is
+`""`. A result over 65,536 bytes fails (R39): the `Failure` names the
+operation `:join`, and its `operands` are a one-element list holding
+the number of bytes the result would have, the texts' bytes plus the
+separator's bytes for each value after the first.
+
+```
+relation team(name: symbol).
+relation member(team: symbol, who: symbol).
+relation roster(team: symbol, names: string).
+
+roster(team:, names:) if
+    team(name: team),
+    names = join(w, ", ") { member(team:, who: w) }.
+```
+
+With `member` rows `(:red, :bob)`, `(:red, :al)` and `(:red, :Al)`,
+and a team `:blue` with no member, `roster` holds `(:blue, "")` and
+`(:red, "Al, al, bob")`: R11 orders symbols by the code points of their
+names, an upper-case letter before every lower-case one. Since the
+values of one `join` all have w's base type (R20), R11 never compares
+across types here, and since the values are ordered by R11 when the
+result is given, the order of statements and of literals changes
+nothing (R46).
+
 ## Errors
 
 | Error | Raised by | Rules |
 |---|---|---|
 | `SourceError` | building a program, database or query, or an edit from text: a source not UTF-8, holding NUL, or too long | R1, R58, R64 |
-| `ParseError` | building a program, database or query, or an edit from text: text outside the grammar | R2 to R9, R19, R21, R25, R32, R41, R46, R64 |
-| `ProgramError` | building a program, database or query, or an edit from text: an ill-formed program or fact | R12 to R15, R19, R21, R24 to R30, R38, R42, R45, R46, R47, R58, R62, R63, R64 |
+| `ParseError` | building a program, database or query, or an edit from text: text outside the grammar | R2 to R9, R19, R21, R25, R32, R41, R46, R64, R65 |
+| `ProgramError` | building a program, database or query, or an edit from text: an ill-formed program or fact | R12 to R15, R19, R21, R24 to R30, R38, R42, R43, R45, R46, R47, R58, R62, R63, R64, R65 |
 | `ValueError` | building a row, binding a query keyword or printing a statement's constant: not a Strata value; `Strata.dump` given anything but a row; a source `text:` that is not a String or a list of Strings, a query text that is not a String, or a `name:` that is not a String or a list of Strings as long as the texts; `with` given rows and `text:`, `name:` without `text:`, or another keyword | R51, R56, R58, R61, R64 |
 | `RowError` | an edit that changes nothing or removes a row a rules source states; `fetch` finding no row or several | R55, R57, R64 |
 | `Rejected` | `check!` on a database with findings | R54 |
@@ -1171,3 +1217,14 @@ so the owner can check each one.
     two files; `without` and `replace` take rows only, since a removed
     row has no finding to locate (docs/design-join-and-named-edits.md
     section 2).
+36. `join` (R65) is an aggregate, not a function, since a list of
+    values is a fold over solutions; it joins in the R11 order of the
+    values it joins, so it needs no tie-break and no order of another
+    variable. Its separator is a string literal, the one text a fold
+    has; it joins symbols by their names, so a program need not convert
+    first; it counts solutions, not distinct values, as every fold does
+    (R43); and over no solutions it gives `""`, as `count` and `sum`
+    give `0`, so a rule writing one line for each value of a shared
+    variable never loses the line of an empty list. A result over
+    65,536 bytes fails as `cat` does, its operand the size it would
+    have (docs/design-join-and-named-edits.md section 3).

@@ -62,6 +62,31 @@ class TestStrataFront < Minitest::Test
     refute_equal Strata.parse("a(x: 1).\n"), Strata.parse("a(x: 0x1).\n")
   end
 
+  # R65, R8: the separator prints as a literal that reads back as itself.
+  def test_a_join_separator_holding_a_quote_and_a_backslash_prints_and_reads_back
+    text = "relation a(w: string).\nrelation h(s: string).\nh(s:) if s = join(w, \"\\\"\\\\\") { a(w:) }.\n"
+    assert_nil round_trip_problem(text)
+    rule = Strata.parse(text).last
+    assert_equal "\"\\", rule.body.first.separator.value
+    assert_equal "h(s: s) if s = join(w, \"\\\"\\\\\") { a(w: w) }.\n", PRINT.call([rule])
+  end
+
+  def test_an_aggregate_built_in_ruby_without_a_separator_has_none
+    s = Strata::Syntax
+    count = s::Aggregate.new(result: s::Var.new(name: :n), kind: :count, of: nil, body: [])
+    assert_nil count.separator
+  end
+
+  def test_an_aggregate_built_positionally_keeps_its_members_and_has_no_separator
+    s = Strata::Syntax
+    body = [s::Atom.new(relation: :a, args: [s::Arg.new(column: :w, value: s::Var.new(name: :w))])]
+    sum = s::Aggregate.new(s::Var.new(name: :n), :sum, s::Var.new(name: :w), body)
+    assert_nil sum.separator
+    assert_equal "n = sum(w) { a(w: w) }", sum.to_s
+    joined = s::Aggregate.new(s::Var.new(name: :t), :join, s::Var.new(name: :w), body, s::Const.new(value: ", ", base: nil))
+    assert_equal "t = join(w, \", \") { a(w: w) }", joined.to_s
+  end
+
   def test_the_printer_parenthesises_a_tree_built_in_ruby
     s = Strata::Syntax
     minus = ->(l, r) { s::Binary.new(op: :-, left: l, right: r) }

@@ -289,12 +289,15 @@ module Strata
     def atom_ahead? =
       peek.kind == :name && peek(1).punct?("(") && (peek(2).kind == :column || peek(2).punct?(")"))
 
-    # `v = count {` or `v = sum(x) {`, `min` and `max` alike (R41).
+    # `v = count {` or `v = sum(x) {`, `min` and `max` alike (R41); and
+    # `v = join(`, which no function is named, so what follows is read as
+    # a join's and anything else there is an error at it (R65).
     def aggregate_ahead?
       return false unless peek.kind == :name && peek(1).punct?("=")
 
       word = peek(2)
       (word.name?(:count) && peek(3).punct?("{")) ||
+        (word.name?(:join) && peek(3).punct?("(")) ||
         (word.name?(:sum, :min, :max) && peek(3).punct?("(") && peek(4).kind == :name &&
           peek(5).punct?(")") && peek(6).punct?("{"))
     end
@@ -324,6 +327,11 @@ module Strata
       constant.tap { fail_at(token, "an integer") unless _1.value.is_a?(Integer) }
     end
 
+    def string_constant
+      fail_at(peek, "a string literal") unless peek.kind == :string
+      constant
+    end
+
     # A constant where the grammar asks for one (R6 to R8): a `-` there
     # must touch the integer literal it negates.
     def constant
@@ -346,17 +354,26 @@ module Strata
       result = Syntax::Var.new(name: name, at:)
       expect("=")
       kind = take.value
-      of = kind == :count ? nil : aggregated
+      of, separator = kind == :count ? nil : aggregated(kind)
       expect("{")
       body = body_literals(inside: true)
       expect("}")
-      Syntax::Aggregate.new(result:, kind:, of:, body:, at:)
+      Syntax::Aggregate.new(result:, kind:, of:, separator:, body:, at:)
     end
 
-    def aggregated
+    # The parenthesised part of an aggregate: its variable and, for a
+    # join, the string literal between the texts it joins (R65).
+    def aggregated(kind)
       expect("(")
       at = peek.at
-      Syntax::Var.new(name: name, at:).tap { expect(")") }
+      of = Syntax::Var.new(name: name, at:)
+      separator = nil
+      if kind == :join
+        expect(",")
+        separator = string_constant
+      end
+      expect(")")
+      [of, separator]
     end
 
     def comparison

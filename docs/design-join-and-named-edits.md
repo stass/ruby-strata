@@ -296,26 +296,26 @@ The second user's generator writes two lists as text:
   the order of the quoted texts.
 
 Each is a fold over the rows of one relation for one value of another:
-the shape of an aggregate. The four aggregates fold to an integer or to
-one of the folded values; `cat` (R37) concatenates a fixed number of
-arguments. So a program can count a team's members and name its least,
-but cannot write them all on one line, and the list is assembled in
-Ruby from a query's answers, outside the rules that otherwise decide
-what is generated.
+the shape of an aggregate. `count`, `sum`, `min` and `max` fold to an
+integer or to one of the folded values, and `cat` (R37) concatenates a
+fixed number of arguments. With them alone a program can count a team's
+members and name its least but not write them all on one line, and the
+list would be assembled in Ruby from a query's answers, outside the
+rules that otherwise decide what is generated.
 
 ### 3.2 What the code does
 
 An aggregate is `Syntax::Aggregate` with `result`, `kind`, `of` and
-`body` (`lib/strata/syntax.rb:77-79`). The parser recognises one by
-looking ahead from `v =` (`aggregate_ahead?`,
-`lib/strata/parser.rb:293-300`) and reads `kind`, an optional `(x)` and
-the braces (lines 344-360). The checker gives the result its type
-(`aggregate_type`, `lib/strata/checker.rb:252-259`) and requires x to
-be local (lines 128-135). The plan runs the braces once for each
+`body` (`lib/strata/syntax.rb`). The parser recognises one by looking
+ahead from `v =` (`aggregate_ahead?`, `lib/strata/parser.rb`) and reads
+`kind`, an optional `(x)` and the braces (`aggregate`, `aggregated`).
+The checker gives the result its type (`aggregate_type`,
+`lib/strata/checker.rb`) and requires x to be local
+(`shared_results_are_outer`). The plan runs the braces once for each
 combination of the shared variables' values and feeds each solution's
-x to a `Fold` (`lib/strata/plan.rb:456-514`), whose `result` is a
-value, a `Failed` (a `sum` out of range) or `EMPTY` (a `min` or `max`
-of nothing).
+x to a `Fold` (`fold` and `Fold`, `lib/strata/plan.rb`), whose `result`
+is a value, a `Failed` (a `sum` out of range) or `EMPTY` (a `min` or
+`max` of nothing).
 
 ### 3.3 The construction
 
@@ -433,32 +433,39 @@ bytes for each value after the first.
 
 ### 3.5 Implementation
 
-* `lib/strata/parser.rb:293-300`: `aggregate_ahead?` is also true of
-  `name = join (`. `aggregate` (lines 344-354) reads, for `join`, the
-  variable, a comma and a string constant (`constant`, lines 329-342,
-  refusing anything that is not a string) before `)`.
-* `lib/strata/syntax.rb:77-79`: `Aggregate` gains `separator`, a
-  `Const`, `nil` for the other kinds, and prints `join(w, "sep")` with
-  the literal written as R8 reads it. The node is part of the
-  statements a caller may build (design.md section 5.7), so the member
-  defaults to `nil` and existing callers are unaffected.
-* `lib/strata/checker.rb:252-259`: `aggregate_type` gives `:string` for
-  `join` and refuses a w that is neither string nor symbol. The check
-  that w is local (lines 128-135) and bound inside (lines 202-208)
-  reads `of` and covers `join` as it stands.
-* `lib/strata/plan.rb:456-486`: `fold` passes the separator's text to
-  `Fold`. `Fold` (lines 489-514) keeps the values of a `join` and the
-  bytes they and their separators come to; `result` gives a `Failed`
-  with that number when it passes `Expressions::MAX_STRING` (line 18),
-  and otherwise the values sorted, turned to text and joined. Once the
-  bytes pass the limit the fold stops keeping values and only counts,
-  so a join that runs away holds no more text than a result may have.
-* `lib/strata/findings.rb:99-101`: `Failure#message` prints an integer
-  operand as it stands.
+* `lib/strata/parser.rb`: `aggregate_ahead?` is also true of
+  `name = join (`. `aggregated` reads, for `join`, the variable, a comma
+  and the separator, which `string_constant` reads and which is a
+  `ParseError` at its token when it is not a string literal, before `)`.
+* `lib/strata/syntax.rb`: `Aggregate` gains `separator`, a `Const`,
+  `nil` for the other kinds, and prints `join(w, "sep")` with the
+  literal written as R8 reads it; `head`, the part between `=` and the
+  braces, serves the printer and the checker's messages. The node is
+  part of the statements a caller may build (design.md section 5.7), so
+  the member comes last and defaults to `nil`, and existing callers,
+  positional ones included, are unaffected.
+* `lib/strata/checker.rb`: `aggregate_type` gives `:string` for `join`
+  and refuses a w that is neither string nor symbol. The checks that w
+  is local (`shared_results_are_outer`) and bound inside
+  (`locals_bound`) read `of` and cover `join` as they stand.
+* `lib/strata/plan.rb`: `fold` passes the separator's text to `Fold`.
+  `Fold` keeps the values of a `join` and the bytes they and their
+  separators come to; `result` gives a `Failed` with that number when
+  it passes `Expressions::MAX_STRING`, and otherwise the values sorted,
+  turned to text and joined, as a UTF-8 string (R10) even when empty or
+  all ASCII. Once the bytes pass the limit the fold stops keeping values
+  and only counts, so a join that runs away holds no more text than a
+  result may have. A value that adds no byte, an empty text with an
+  empty separator, changes no result and is not kept, so every kept
+  value but the first adds a byte: the buffer holds at most one entry
+  per byte of the result, plus one. The fold still evaluates and
+  charges every solution (R60).
+* `lib/strata/findings.rb`: `Failure#message` prints an integer operand
+  as it stands, as it already does for `sum`.
 
-Sorting uses the comparison `min` and `max` use (`<=>` on the values,
-lines 502-503): Ruby compares UTF-8 strings and symbols by bytes, which
-is code-point order.
+Sorting uses the comparison `min` and `max` use (`<=>` on the values):
+Ruby compares UTF-8 strings and symbols by bytes, which is code-point
+order.
 
 ### 3.6 The two uses
 

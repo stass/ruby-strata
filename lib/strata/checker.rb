@@ -130,7 +130,7 @@ module Strata
     def shared_results_are_outer
       @aggregates.each do |aggregate|
         of = aggregate.of&.name
-        error("#{of} of #{aggregate.kind}(#{of}) occurs outside the braces") if of && @outer.key?(of)
+        error("#{of} of #{aggregate.head} occurs outside the braces") if of && @outer.key?(of)
       end
     end
 
@@ -254,8 +254,15 @@ module Strata
 
       index = @aggregates.index { _1.equal?(aggregate) }
       of = types.fetch([index, aggregate.of.name])
-      error("sum(#{aggregate.of}) needs an integer") if aggregate.kind == :sum && of != :integer
-      aggregate.kind == :sum ? :integer : of
+      case aggregate.kind
+      in :sum
+        error("sum(#{aggregate.of}) needs an integer") unless of == :integer
+        :integer
+      in :join
+        error("join(#{aggregate.of}, ...) needs a string or a symbol") if of == :integer
+        :string
+      in :min | :max then of
+      end
     end
 
     # Every comparison that binds nothing, outside braces and in, compares

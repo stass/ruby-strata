@@ -81,8 +81,8 @@ What each statement does:
   `Missing` finding and a team with two a `Duplicate`.
 * `follower(...) if ..., not lead(...)` is a rule with negation: a person who
   leads no team.
-* `n = count { person(team: t) }` is an aggregate (`sum`, `min` and `max`
-  exist too): the number of `person` rows of the team `t`.
+* `n = count { person(team: t) }` is an aggregate (`sum`, `min`, `max`
+  and `join` exist too): the number of `person` rows of the team `t`.
 * `forbid lead_off_team if ...` forbids its body from ever holding, here a
   team whose lead belongs to another team. The label names the violation when
   the body does hold.
@@ -315,7 +315,9 @@ Usage: strata [options] RULES.dl... [--facts FACTS.dl]...
   that fails, a division by zero for one, gives a `Failure` finding, never
   an exception, unless a false condition in the same body drops the
   binding first.
-* **Aggregates.** `count`, `sum`, `min` and `max` over a braced body.
+* **Aggregates.** `count`, `sum`, `min` and `max` over a braced body, and
+  `join(w, ", ")`, which writes the texts of strings or symbols in order
+  with a separator between them.
 * **Constraints.** `forbid label if body.`
 * **Stratification.** A rule may not negate or aggregate over a relation that
   is computed in a cycle with its own head; the engine evaluates the rest in

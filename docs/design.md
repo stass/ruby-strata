@@ -244,10 +244,13 @@ two uses of awklog's `oct` report a mask in octal, which a column
 declared with an octal interval does instead (section 5.7).
 
 **Aggregates.** `v = count { body }`, `v = sum(x) { body }`, `min(x)`,
-`max(x)`. A variable that also occurs outside the braces is shared and
+`max(x)`, and `join(w, sep)`, which writes the texts of a string or
+symbol `w` in R11 order with the string literal `sep` between them, `""`
+for none (R65). A variable that also occurs outside the braces is shared and
 groups the fold. A fold runs over the body's solutions, one per
 combination of matched rows, not over the distinct values of `x`, so two
-fields with equal counts both add.
+fields with equal counts both add, and a `join` writes a value once for
+each solution that reaches it.
 
 **Semantics.**
 
@@ -273,7 +276,8 @@ fields with equal counts both add.
   rows.
 * *Failure.* Division by zero, a result outside the integer range, a
   bit function, `hex` or `oct` given a negative operand, a `hex` or `oct`
-  width above 65,536 and a string longer than 65,536 bytes are failures (section 6.3). Literals that cannot fail run before
+  width above 65,536 and a string longer than 65,536 bytes, a `join`'s
+  included, are failures (section 6.3). Literals that cannot fail run before
   those that can, so a guard such as `d != 0` protects `n / d` wherever
   it is written.
 
@@ -907,6 +911,7 @@ can fail.
 | naive against semi-naive | random safe, stratified programs give the same model under the semi-naive evaluator and a naive one that reruns every rule until nothing changes | a test-only evaluator that drops one delta join must be caught |
 | indexes | the same programs give the same model with index lookups replaced by scans | a test-only index that omits one row must be caught |
 | order independence | shuffling statements and body literals changes neither the model nor the findings | an unguarded division by a zero in the facts must be a `Failure` in every order |
+| join | for generated lists of strings and of symbols, with repeats, and a generated separator, stated in two orders, `join` equals a reference that sorts the texts by their code points, or its `Failure` with the reference's byte count past 65,536 (R65) | a fold that joins in the order solutions arrive must be caught |
 | edit equals rebuild | for random edits, of any relation (R23, R57), `db.with(r).check` equals the check of a database built from scratch with the same rows, statistics included but for their `:reused` marks, under the default limits and under small ones, a crossed limit's message and location included | a test-only edit that removes only a row's first statement, a test-only graph that hides one dependency edge, one that hides the domains typing a node's columns, a reused node whose statistics lose its steps, a reused node that does not charge its recorded steps, and a reused node reading a relation the rules state or derive must each be caught |
 | round trip | `parse(print(tree)) == tree`; `parse(dump(rows)) == rows` | a printer that drops a column must be caught |
 | typing | a program that passes the type check never fails on a value's type | a seeded ill-typed comparison must be refused when the program is built |
@@ -1118,7 +1123,7 @@ least-indented-line rule
 
 | Risk | Likelihood | What keeps it small |
 |---|---|---|
-| A bespoke language to maintain: its reference, parser and semantics are this project's alone | certain | The language stays small: no positional arguments, no undeclared relations, no warnings or strictness flags, no queries in files, no ordering across types, four aggregates, a fixed catalogue of functions. A feature enters only when a user needs it, with its reference text and spec cases. The tree prints back to text, so the files can be rewritten mechanically if the language is ever replaced. |
+| A bespoke language to maintain: its reference, parser and semantics are this project's alone | certain | The language stays small: no positional arguments, no undeclared relations, no warnings or strictness flags, no queries in files, no ordering across types, five aggregates, a fixed catalogue of functions. A feature enters only when a user needs it, with its reference text and spec cases. The tree prints back to text, so the files can be rewritten mechanically if the language is ever replaced. |
 | An engine bug accepts a bad table or returns wrong rows | medium at first | Hand-written spec expectations; the properties of section 9; model equality with an independent engine at each of the first user's table switches, and that user's standing guards (its profile-datalog.md section 7). |
 | The engine is slower than estimated | low | E1 measures before anything is adopted; the work per table is small and measured. |
 | The first user's rewrite of its 2,500 lines of rules changes what a check means (section 1) | medium | In the change that ports a table, every constraint's negative case must draw exactly its finding and the loader's model must be equal. |

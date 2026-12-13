@@ -469,6 +469,7 @@ module Strata
       steps = schedule(atoms, literals, scope:, bound: shared.to_h { [_1, true] }, first: nil)
       inner = steps.reverse.reduce(leaf) { |rest, step| compile_step(step, rest, {}) }
       kind = aggregate.kind
+      separator = aggregate.separator&.value
       lambda do |b|
         values = shared_slots.map { b[_1] }
         failed = values.find { _1.is_a?(Failed) }
@@ -476,7 +477,7 @@ module Strata
 
         memo = b[context_slot].folds[token] ||= {}
         memo.fetch(values) do
-          b[fold_slot] = Fold.new(kind)
+          b[fold_slot] = Fold.new(kind, separator)
           memo[values] = catch(token) do
             inner.(b, nil)
             b[fold_slot].result
@@ -485,13 +486,21 @@ module Strata
       end
     end
 
-    # The running value of one fold.
+    # The running value of one fold. A join (R65) keeps its values and
+    # the bytes its result would have, a separator's counted before every
+    # value but the first, and orders the values only when it gives its
+    # result, so the order solutions arrive in changes nothing. Once the
+    # bytes pass the limit it keeps no more values and only counts, so a
+    # join that runs away holds no more text than a result may have.
     class Fold
-      def initialize(kind)
+      def initialize(kind, separator)
         @kind = kind
+        @separator = separator
         @count = 0
         @total = 0
         @best = nil
+        @values = []
+        @bytes = 0
       end
 
       def add(x)
@@ -501,6 +510,7 @@ module Strata
         in :sum then @total += x
         in :min then @best = x if @best.nil? || (x <=> @best).negative?
         in :max then @best = x if @best.nil? || (x <=> @best).positive?
+        in :join then keep(x)
         end
       end
 
@@ -509,8 +519,29 @@ module Strata
         in :count then @count
         in :sum then @total.abs < Expressions::LIMIT ? @total : Failed.new(operation: :sum, operands: [@total].freeze)
         in :min | :max then @best.nil? ? EMPTY : @best
+        in :join if @bytes > Expressions::MAX_STRING then Failed.new(operation: :join, operands: [@bytes].freeze)
+        in :join then -ordered(@values).map { text(_1) }.join(@separator).force_encoding(Encoding::UTF_8)
         end
       end
+
+      private
+
+      # A value that adds no byte, an empty text with an empty separator,
+      # changes no result and is not kept; so every kept value but the
+      # first adds a byte at least, and the values kept are at most one
+      # more than the result has bytes.
+      def keep(x)
+        added = text(x).bytesize + (@count > 1 ? @separator.bytesize : 0)
+        @bytes += added
+        @values << x if @bytes <= Expressions::MAX_STRING && (added.positive? || !@separator.empty?)
+      end
+
+      # A join's values in R11 order: Ruby compares UTF-8 strings, and
+      # symbols by their names, byte by byte, which is code-point order,
+      # and one join's values are all of one base type (R20).
+      def ordered(values) = values.sort
+
+      def text(value) = value.is_a?(Symbol) ? value.name : value
     end
   end
 end

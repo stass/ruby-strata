@@ -69,13 +69,18 @@ module Strata
 
     # Literals (R25, R31, R32, R41). The `column:` shorthand is parsed as
     # `column: column`. An aggregate's of is the x of sum(x), min(x) and
-    # max(x), nil for count.
+    # max(x) and the w of join(w, sep), nil for count; its separator is
+    # the string Const sep of a join, nil for every other kind (R65), and
+    # comes last, so an aggregate built positionally without it has none.
+    # Its head is what stands between `=` and the braces.
     Atom = node(:relation, :args) { def to_s = "#{relation}(#{args.join(', ')})" }
     Arg = node(:column, :value) { def to_s = "#{column}: #{value}" }
     Negation = node(:atom) { def to_s = "not #{atom}" }
     Comparison = node(:op, :left, :right) { def to_s = "#{left} #{op} #{right}" }
-    Aggregate = node(:result, :kind, :of, :body) do
-      def to_s = "#{result} = #{kind}#{"(#{of})" if of} { #{body.join(', ')} }"
+    Aggregate = node(:result, :kind, :of, :body, :separator) do
+      def initialize(separator: nil, **members) = super
+      def head = "#{kind}#{"(#{of}#{", #{separator}" if separator})" if of}"
+      def to_s = "#{result} = #{head} { #{body.join(', ')} }"
     end
 
     # Expressions (R33). An integer constant keeps the base it is written
