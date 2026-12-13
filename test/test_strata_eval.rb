@@ -162,13 +162,17 @@ class TestStrataEval < Minitest::Test
   end
 
   def test_the_generator_makes_recursive_negating_folding_dividing_and_typed_programs
-    text = Array.new(200) { statements(SEED + _1) }.flatten.join("\n")
+    # 1,000 programs, so the rarest shape (about one program in fifty) is
+    # missed by a seed with odds near 1e-9.
+    text = Array.new(1000) { statements(SEED + _1) }.flatten.join("\n")
     assert_match(/^p0\(a: x, b: y\) if .*p0\(/, text)
     assert_match(/not /, text)
     %w[count sum(w) min(w) max(w)].each { assert_includes text, "n = #{_1} {" }
     assert_match(/ (\/|mod) \(\w - \d\)/, text)
     assert_match(/^relation p\d\(a: (e|p)\d, /, text)
     assert_match(/ (some|one) per a\.$/, text)
+    assert_match(/ in (e|p)\d\(a\)\.$/, text)
+    assert_match(/ some per \(a, b\), in (e|p)\d\(a, b\)\.$/, text)
   end
 
   def test_a_row_class_answers_relation_with_its_declaration
@@ -183,6 +187,71 @@ class TestStrataEval < Minitest::Test
     assert_equal [Strata::Reference.new(columns: [:y], target: :e), Strata::Reference.new(columns: [:x], target: :d)],
                  program[:u].references
     assert_empty program[:d].references
+  end
+
+  def test_a_parent_clause_is_a_reference_after_the_domain_columns
+    text = "relation d(n: symbol).\nrelation p(a: d, b: integer).\nrelation u(a: d, b: integer, c: d) in p(a, b).\n"
+    program = Strata.program(text:)
+    assert_equal [Strata::Reference.new(columns: [:a], target: :d), Strata::Reference.new(columns: [:c], target: :d),
+                  Strata::Reference.new(columns: %i[a b], target: :p)],
+                 program[:u].references
+  end
+
+  SCHEMA = <<~'DL'
+    relation d(n: symbol).
+    relation p(a: d, b: 0..9).
+    relation u(a: d, b: integer, c: string) in p(a, b), lone per c, some per (b, a).
+    forbid empty if u(c: "").
+    forbid wide if u(b:), b > 5.
+  DL
+
+  def test_program_relations_is_the_schema_in_declaration_order
+    relations = Strata.program(text: SCHEMA).relations
+    assert_predicate relations, :frozen?
+    assert_equal %i[d p u], relations.keys
+    assert_equal :u, relations[:u].name
+    assert_nil relations[:p].parent
+  end
+
+  def test_the_schema_members_give_columns_clauses_and_parent
+    relation = Strata.program(text: SCHEMA)[:u]
+    assert_equal [%i[a d symbol], %i[b integer integer], %i[c string string]],
+                 relation.columns.map { [_1.name, _1.type.is_a?(Strata::Domain) ? _1.type.relation : _1.type, _1.base] }
+    assert_equal [[:lone, [:c]], [:some, %i[b a]]], relation.clauses.map { [_1.word, _1.key] }
+    assert_equal [:p, %i[a b]], [relation.parent.relation, relation.parent.columns]
+    interval = Strata.program(text: SCHEMA)[:p].columns.last
+    assert_equal [0, 9, :integer], [interval.type.low, interval.type.high, interval.base]
+  end
+
+  def test_program_constraints_give_their_labels_and_rules_none
+    assert_equal %i[empty wide], Strata.program(text: SCHEMA).constraints.map(&:label)
+    assert_equal [nil], Strata.program(text: "relation a(x: integer).\nrelation b(x: integer).\nb(x:) if a(x:).\n")
+                                .rules.map(&:label)
+  end
+
+  def parent_error(clause) =
+    program_error("relation p(a: symbol, b: symbol).\nrelation c(a: symbol, b: symbol) #{clause}.\n")
+
+  def program_error(text) = assert_raises(Strata::ProgramError) { Strata.program(text:) }.message
+
+  def test_a_parent_clause_error_names_what_is_wrong
+    assert_match(/: the parent clause names no column of c: z: in p\(z\)\z/, parent_error("in p(z)"))
+    assert_match(/: the parent clause must name the first column of c: in p\(b\)\z/, parent_error("in p(b)"))
+    assert_match(/: the parent clause must name the first 2 columns, in order, of c: in p\(b, a\)\z/,
+                 parent_error("in p(b, a)"))
+    wide = "relation p(a: symbol).\nrelation c(a: symbol, b: symbol) in p(a, b).\n"
+    assert_match(/: the parent clause names more columns than p has: in p\(a, b\)\z/, program_error(wide))
+    typed = "relation q(a: integer).\nrelation c(a: symbol) in q(a).\n"
+    assert_match(/: column a of c is symbol, column a of q is integer: in q\(a\)\z/, program_error(typed))
+    assert_match(/such as a column typed by a relation or the relation's parent: some per b\z/,
+                 parent_error("in p(a), some per b"))
+  end
+
+  def test_a_wide_parent_clause_error_gives_its_reason_before_the_clause
+    columns = (1..64).map { format("col%03d", _1) }
+    text = "relation c(#{columns.map { "#{_1}: symbol" }.join(', ')}) in q(#{columns.join(', ')}).\n"
+    assert_match(/\A\(text\):1:1: the parent clause names no declared relation: q: in q\(col001, /,
+                 program_error(text))
   end
 
   def test_a_dangling_finding_prints_its_columns_and_target

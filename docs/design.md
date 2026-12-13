@@ -184,10 +184,16 @@ forbid devs_odd if
 relation, a domain: the column then holds only values of that relation's
 first column. Such a column is a *reference* to its domain: a list of
 columns whose values must be the first values of some row of a target
-relation (R13). `lone per C` allows at most one row for each value of the
-columns `C` (a key); `some per c` requires a row for each value of column
-`c`'s domain; `one per c` is both; without `per` a clause bounds the
-whole relation. Every relation a program names is declared exactly once.
+relation (R13). A parent clause `in r(c1, ..., ck)` nests the relation
+under `r`: its first k columns are a reference to `r`, so a row's first
+values must begin a row of its parent, and the parents form a forest
+(R63; [design-parents-and-symbols.md](design-parents-and-symbols.md)
+section 2). `lone per C` allows at most one row for each value of the
+columns `C` (a key); `some per C` requires a row for each combination
+of first values of the target of the reference whose columns are `C`,
+the parent when a one-column parent stands on a domain column (R15);
+`one per C` is both; without `per` a clause bounds the whole relation.
+Every relation a program names is declared exactly once.
 
 **Values.** A symbol is `:name`, its name a letter of either case and
 then letters, digits and underscores (`:hasOwnProperty`); a string is
@@ -303,6 +309,22 @@ findings, so a loader never reads partly checked rows.
 
 `program[:register]` is the relation (its columns, types, clauses and
 source location), and `program[:register].row` its row class.
+`program.relations` is the declared schema: a frozen Hash from each
+relation's name to its `Relation`, in declaration order, for a consumer
+that walks the declarations, such as one generating code from them.
+
+| Member | Is |
+|---|---|
+| `Relation#name`, `#columns`, `#clauses`, `#parent` | the declaration; `parent` is `nil` when the relation has none (R63) |
+| `Column#name`, `#type`, `#base` | the type as written (`:integer`, `:symbol`, `:string`, an `Interval` with `low` and `high`, or a `Domain` with `relation`) and the base type it leads to |
+| `Clause#word`, `#key` | `:lone`, `:some` or `:one`, and the key columns, `[]` without `per` |
+| `Parent#relation`, `#columns` | the parent's name and the columns c1 to ck |
+| `Program#constraints` | the constraints in statement order, each giving its `label` |
+
+The parent is a member of its own and not an entry of `clauses`: a
+clause is a word and a key, a parent a relation and columns
+([design-parents-and-symbols.md](design-parents-and-symbols.md)
+section 2.6).
 
 ```ruby
 Register = program[:register].row
@@ -424,7 +446,7 @@ limits queries under them too.
 |---|---|---|
 | `Violation` | `label`, `bindings`, `rows` | a `forbid` body holds: its variables' values, and the rows its atoms matched |
 | `Misfit` | `row`, `column` | a value outside its column's type or interval |
-| `Dangling` | `row`, `columns`, `target` | a row whose values in a reference's columns (a column typed by a domain) are not the first values of any row of the target, the domain |
+| `Dangling` | `row`, `columns`, `target` | a row whose values in a reference's columns (a column typed by a domain, or the first columns a parent clause names) are not the first values of any row of the target, the domain or the parent |
 | `Duplicate` | `relation`, `key`, `rows` | more than one row for a `lone` or `one` key |
 | `Missing` | `relation`, `key` | no row for a value that `some` or `one` requires |
 | `Restated` | `row`, `first` | a fact stated twice; `first` is where it was first stated |
@@ -619,7 +641,7 @@ state but the declarations and constraints refuse is a finding.
 
 The program's relations and constraints form a dependency graph: a rule's
 head reads the relations of its body, a reference (a column typed by a
-domain) reads its target, a constraint reads its body's relations. Relations that
+domain, or a parent clause) reads its target, a constraint reads its body's relations. Relations that
 depend on each other form one node. This one graph gives stratification
 (a `not` or aggregate edge inside a node is the error of section 4), the
 order of evaluation (a node runs when the nodes it reads are complete),

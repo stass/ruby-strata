@@ -33,7 +33,8 @@ module Strata
     end
     private_class_method :node
 
-    # Declarations (R12 to R15). type is a TypeName or an Interval; a
+    # Declarations (R12 to R15, R63). type is a TypeName or an Interval;
+    # clauses holds Clause and ParentClause nodes in the order written. A
     # clause's key is nil without `per`, else the list of column names.
     Declaration = node(:name, :columns, :clauses) do
       def to_s
@@ -53,6 +54,7 @@ module Strata
         end
       end
     end
+    ParentClause = node(:relation, :columns) { def to_s = "in #{relation}(#{columns.join(', ')})" }
 
     # Statements holding atoms (R19, R21, R24, R47). The inner facts of a
     # block are atoms without the head's first column.

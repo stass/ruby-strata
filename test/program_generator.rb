@@ -8,8 +8,11 @@
 # every program is stratified. Every variable occurs at least twice.
 #
 # Column a of a relation may be typed by a relation below it, a domain
-# (R13), and a declaration may carry one clause (R15 to R18): lone per a,
-# some, or, on a domain column, some per a or one per a. Rules may divide
+# (R13), and a relation below it may be its parent over a or over a and b
+# (R63). Besides a parent clause a declaration may carry one clause of R15
+# to R18: lone per a, some, or, over a reference's columns, some per a,
+# one per a or some per (a, b); so a two-column parent can give
+# "some per (a, b), in p0(a, b)". Rules may divide
 # by a difference that can be zero (R39), sometimes guarded (R40), in a
 # comparison, in a head or inside aggregate braces. So checks give
 # Restated, Dangling, Duplicate, Missing, Failure and Violation findings,
@@ -27,8 +30,9 @@ class StrataProgramGenerator
   # The values (a, b) a fact may state.
   PAIRS = (0..4).to_a.product((0..4).to_a).freeze
 
-  # The relations that may type column a of each relation: only ones
-  # below it, so first columns never lead back round (R13).
+  # The relations that may type column a of each relation, or be its
+  # parent: only ones below it, so neither first columns (R13) nor
+  # parents (R63) lead back round.
   DOMAINS = { e0: [], e1: %i[e0], p0: BASES, p1: BASES, p2: [*BASES, *LOWER], p3: [*BASES, *LOWER] }.freeze
 
   # Each derived relation has a side, the base relations its rules may
@@ -47,14 +51,28 @@ class StrataProgramGenerator
   def pick(list) = list[@random.rand(list.size)]
   def chance(p) = @random.rand < p
 
-  # e0 takes no clause: a finding on it would skip nearly every node.
+  # A parent, like a domain, is a relation below, over column a or over a
+  # and b (R63).
   def declarations =
-    DOMAINS.map do |name, domains|
-      type = domains.any? && chance(0.3) ? pick(domains) : :integer
-      clauses = ["lone per a", "some", *(["some per a", "one per a"] unless type == :integer)]
-      clause = name != :e0 && chance(0.12) ? " #{pick(clauses)}" : ""
-      Statement.new(text: "relation #{name}(a: #{type}, b: integer)#{clause}.", body: nil)
+    DOMAINS.map do |name, below|
+      type = below.any? && chance(0.3) ? pick(below) : :integer
+      parent = below.any? && chance(0.2) ? pick(below) : nil
+      parent_columns = parent ? pick([%w[a], %w[a b]]) : []
+      written = [key_clause(name, type, parent_columns), (parent && "in #{parent}(#{parent_columns.join(', ')})")]
+      Statement.new(text: "relation #{name}(a: #{type}, b: integer)#{written.compact.map { " #{_1}" }.join(',')}.",
+                    body: nil)
     end
+
+  # A clause of R15 to R18 for a declaration, or nil, sometimes. e0 takes
+  # none: a finding on it would skip nearly every node. A key of some or
+  # one names the columns of a reference (R15): a when column a has a
+  # domain or the parent is over a, (a, b) when the parent is over both.
+  def key_clause(name, type, parent_columns)
+    return nil if name == :e0 || !chance(0.12)
+
+    keys = [*("a" if type != :integer || parent_columns == %w[a]), *("(a, b)" if parent_columns == %w[a b])]
+    pick(["lone per a", "some", *keys.map { "some per #{_1}" }, *("one per a" if keys.include?("a"))])
+  end
 
   # Distinct rows of 0..4 by 0..4, one of them sometimes stated again: a
   # Restated row skips every node reading its relation (R50), so it is
@@ -76,7 +94,8 @@ class StrataProgramGenerator
 
   # A rule reads only relations whose side is within its head's, so an
   # edit of one base relation leaves the nodes on the other side to be
-  # reused (docs/design.md section 6.2), unless a domain joins the sides.
+  # reused (docs/design.md section 6.2), unless a domain or a parent joins
+  # the sides.
   def rules(head)
     within = ->(names) { names.select { (@sides.fetch(_1) - @sides.fetch(head)).empty? } }
     readable = within.(LOWER.include?(head) ? [*BASES, *LOWER] : [*BASES, *LOWER, *UPPER])

@@ -12,8 +12,12 @@ module Strata
   # local to the aggregate at index i of the body, by [i, name] (R42).
   # types maps each variable to its base type; binders maps each variable
   # an assignment binds (R29) to that literal; order lists those
-  # variables so each binder reads only variables bound before it.
-  Checked = Data.define(:statement, :types, :binders, :order)
+  # variables so each binder reads only variables bound before it. label
+  # is a constraint's label (Program#constraints, docs/design.md
+  # section 5.2), and nil, absent, for a rule or a query, which has none.
+  Checked = Data.define(:statement, :types, :binders, :order) do
+    def label = statement.is_a?(Syntax::Forbid) ? statement.label : nil
+  end
 
   # Checks one body and, for a rule, its head. Every failure raises a
   # ProgramError at the statement. known maps each closed domain (R62) to

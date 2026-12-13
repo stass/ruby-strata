@@ -368,11 +368,15 @@ class StrataEditTest < Minitest::Test
   # Fixed scenarios of R23 and R57 the seeded failure shows in: a row
   # added to a derived relation read through a negated atom, and one read
   # inside an aggregate's braces; a row added to a domain the rules source
-  # states, which a row the rules source states dangles from; and a row a
-  # facts source states of a relation the rules source states, removed.
+  # states, which a row the rules source states dangles from; the same
+  # through a two-column parent (R63); and a row a facts source states of
+  # a relation the rules source states, removed.
   FIXED_STATING = [{ rules: STATING_RULES, facts: [], edits: [[:with, [:d, 1, 1]]] },
                    { rules: STATING_RULES, facts: [], edits: [[:with, [:d, 2, 5]]] },
                    { rules: "relation e0(a: integer, b: integer).\nrelation e1(a: e0, b: integer).\n" \
+                            "e0(a: 1, b: 1).\ne1(a: 3, b: 0).\n",
+                     facts: [], edits: [[:with, [:e0, 3, 0]]] },
+                   { rules: "relation e0(a: integer, b: integer).\nrelation e1(a: integer, b: integer) in e0(a, b).\n" \
                             "e0(a: 1, b: 1).\ne1(a: 3, b: 0).\n",
                      facts: [], edits: [[:with, [:e0, 3, 0]]] },
                    { rules: STATING_RULES, facts: ["e0(a: 3, b: 3)."], edits: [[:without, [:e0, 3, 3]]] }].freeze
@@ -600,19 +604,20 @@ class StrataEditTest < Minitest::Test
 
   # The generated scenarios of R23 and R57 each edit something, and the
   # scenarios the properties run on add rows to a relation read through a
-  # negated atom, to one read inside an aggregate's braces and to a domain
-  # whose rows the rules source states. The fixed scenarios reach each
-  # whatever the seed; generated ones miss one now and then.
-  def test_stating_scenarios_add_rows_reaching_negation_aggregates_and_stated_domains
+  # negated atom, to one read inside an aggregate's braces, to a domain
+  # whose rows the rules source states, and to a relation with a parent
+  # or to that parent. The fixed scenarios reach each whatever the seed;
+  # generated ones miss one now and then.
+  def test_stating_scenarios_add_rows_reaching_negation_aggregates_stated_domains_and_parents
     assert(Array.new(SCENARIOS) { stating_scenario(SEED + _1) }.all? { _1[:edits].any? }, "seed #{SEED}")
     reached = stating_scenarios.flat_map do |kase|
       rules = kase[:rules]
       added = kase[:edits].filter_map { |operation, *rows| rows.last.first unless operation == :without }
       readers = { negated: rules.scan(/not (\w+)\(/).flatten, aggregated: rules.scan(/\{ (\w+)\(/).flatten,
-                  domain: stated_domains(rules) }
+                  domain: stated_domains(rules), parent: rules.scan(/^relation (\w+)\(.* in (\w+)\(/).flatten }
       readers.filter_map { |kind, names| kind if names.map(&:to_sym).intersect?(added) }
     end
-    assert_equal %i[aggregated domain negated], reached.uniq.sort, "seed #{SEED}"
+    assert_equal %i[aggregated domain negated parent], reached.uniq.sort, "seed #{SEED}"
   end
 
   # The relations typing a column of a generated program's text whose
@@ -638,10 +643,11 @@ class StrataEditTest < Minitest::Test
     refute_empty disagreeing(Strata::Database, graph: method(:hiding_an_edge)), "seed #{SEED}"
   end
 
-  # A test-only program whose nodes do not read the domains typing their
-  # columns (R44) unless their rules read them too, so a check may reuse a
-  # node after an edit changes a domain it checks its rows against.
-  def hiding_domains(program)
+  # A test-only program whose nodes do not read the targets of their
+  # references, domains and parents (R44), unless their rules read them
+  # too, so a check may reuse a node after an edit changes a target it
+  # checks its rows against.
+  def hiding_reference_targets(program)
     nodes = program.nodes.map do |node|
       bodies = node.rules.flat_map { Strata::Syntax.relations(program.rules.fetch(_1).statement.body) }
       node.with(reads: (node.reads & bodies).freeze)
@@ -649,8 +655,8 @@ class StrataEditTest < Minitest::Test
     Strata::Program.new(**program.to_h, nodes: nodes.freeze)
   end
 
-  def test_a_graph_hiding_the_domains_a_node_reads_is_caught
-    refute_empty disagreeing(Strata::Database, graph: method(:hiding_domains)), "seed #{SEED}"
+  def test_a_graph_hiding_the_reference_targets_a_node_reads_is_caught
+    refute_empty disagreeing(Strata::Database, graph: method(:hiding_reference_targets)), "seed #{SEED}"
   end
 
   def test_a_database_built_by_edits_crosses_small_limits_as_one_built_from_sources

@@ -30,16 +30,33 @@ module Strata
     def over?(key) = columns.sort == key.sort
   end
 
-  # A declared relation. references lists its references, one for each
-  # column typed by a domain, in column order. row is its row class, Data
+  # A parent clause of R63: the relation's first columns, in order, whose
+  # values must begin a row of the parent relation. reference builds its
+  # Reference, which Declarations.references stores in the relation's
+  # list; reference? tells whether an entry of that list is it.
+  Parent = Data.define(:relation, :columns) do
+    def reference = Reference.new(columns:, target: relation)
+    def reference?(entry) = entry.target == relation && entry.columns == columns
+  end
+
+  # A declared relation. parent is its Parent, or nil when it has none.
+  # references lists its references: one for each column typed by a
+  # domain, in column order, then the parent's. row is its row class, Data
   # over the column names (docs/design.md section 5.2); by_name indexes
   # the columns, so a lookup costs the same in a relation of any width.
-  Relation = Data.define(:name, :columns, :clauses, :references, :at, :row, :by_name) do
-    def initialize(name:, columns:, clauses:, references:, at:, row:, by_name: columns.to_h { [_1.name, _1] }.freeze) =
-      super
+  Relation = Data.define(:name, :columns, :clauses, :parent, :references, :at, :row, :by_name) do
+    def initialize(name:, columns:, clauses:, parent:, references:, at:, row:,
+                   by_name: columns.to_h { [_1.name, _1] }.freeze) = super
     def column_names = columns.map(&:name)
     def find_column(name) = by_name[name]
-    def find_reference(key) = references.find { _1.over?(key) }
+
+    # R15: the entry of references a some or one key ranges over. Two
+    # references have the key's columns only when a one-column parent
+    # stands on a domain column, and then the key ranges over the parent.
+    def find_reference(key)
+      over = references.select { _1.over?(key) }
+      over.find { parent&.reference?(_1) } || over.first
+    end
   end
 
   # Turns the declarations of a program into its relations (R12 to R15).
@@ -48,19 +65,25 @@ module Strata
   module Declarations
     module_function
 
-    # The relations by name, in declaration order.
+    # The relations by name, in declaration order. Every relation's
+    # columns are resolved first, since a parent clause compares its
+    # columns with the parent's.
     def resolve(declarations)
       by_name = unique(declarations)
       roots = Roots.new(by_name)
+      columns = by_name.transform_values do |declaration|
+        declaration.columns.map { column(_1, declaration, by_name, roots) }.freeze
+      end
       by_name.transform_values do |declaration|
-        columns = declaration.columns.map { column(_1, declaration, by_name, roots) }
-        index = columns.to_h { [_1.name, _1] }
-        references = references(columns)
-        clauses = declaration.clauses.map { clause(_1, declaration, index, references) }
+        own = columns.fetch(declaration.name)
+        index = own.to_h { [_1.name, _1] }
+        parent = parent(declaration, own, columns)
+        references = references(own, parent)
+        clauses = declaration.clauses.grep(Syntax::Clause).map { clause(_1, declaration, index, references) }
         distinct_keys(clauses, declaration)
-        Relation.new(name: declaration.name, columns: columns.freeze, clauses: clauses.freeze, references:,
+        Relation.new(name: declaration.name, columns: own, clauses: clauses.freeze, parent:, references:,
                      at: declaration.at, row: nil)
-      end.then { |relations| relations.transform_values { row_class(_1) } }
+      end.tap { forest(_1) }.then { |relations| relations.transform_values { row_class(_1) } }
     end
 
     # The relation with its row class, Data over the column names, whose
@@ -136,23 +159,86 @@ module Strata
       end
     end
 
-    # R13: each domain column is a reference of that one column to its
-    # domain.
-    def references(columns) =
-      columns.select { _1.type.is_a?(Domain) }
-             .map { Reference.new(columns: [_1.name].freeze, target: _1.type.relation) }.freeze
+    # R13 and R63: each domain column is a reference of that one column to
+    # its domain, in column order, then the parent is a reference of its
+    # columns. A parent that is also its one column's domain is one
+    # reference, so a row missing from it dangles once. This order is
+    # R52's last key for Dangling findings, after row, first column and
+    # width: it puts a column's domain before a one-column parent on that
+    # column, the one tie those keys leave.
+    def references(columns, parent)
+      domains = columns.select { _1.type.is_a?(Domain) }
+                       .map { Reference.new(columns: [_1.name].freeze, target: _1.type.relation) }
+      (domains + [parent&.reference].compact).uniq.freeze
+    end
+
+    # R63: the declaration's parent, or nil without a parent clause. own
+    # is the declaration's columns; columns maps every relation's name to
+    # its columns.
+    def parent(declaration, own, columns)
+      clauses = declaration.clauses.grep(Syntax::ParentClause)
+      error(declaration, "relation #{declaration.name} has #{clauses.size} parent clauses") if clauses.size > 1
+      return nil if clauses.empty?
+
+      clause = clauses.first
+      k = clause.columns.size
+      target = columns.fetch(clause.relation) do
+        clause_error(declaration, clause, "the parent clause names no declared relation: #{clause.relation}")
+      end
+      stranger = clause.columns.find { |name| own.none? { _1.name == name } }
+      clause_error(declaration, clause, "the parent clause names no column of #{declaration.name}: #{stranger}") if stranger
+      if clause.columns != own.take(k).map(&:name)
+        first = k == 1 ? "the first column" : "the first #{k} columns, in order,"
+        clause_error(declaration, clause, "the parent clause must name #{first} of #{declaration.name}")
+      end
+      if k > target.size
+        clause_error(declaration, clause, "the parent clause names more columns than #{clause.relation} has")
+      end
+      own.zip(target).take(k).each do |mine, theirs|
+        next if mine.base == theirs.base
+
+        clause_error(declaration, clause, "column #{mine.name} of #{declaration.name} is #{mine.base}, " \
+                                          "column #{theirs.name} of #{clause.relation} is #{theirs.base}")
+      end
+      Parent.new(relation: clause.relation, columns: clause.columns)
+    end
+
+    # An error in one clause of a declaration (R15, R63). The reason comes
+    # first, so a clause too wide for the message's limit
+    # (Error::TEXT_LIMIT) loses only its own tail.
+    def clause_error(declaration, clause, reason) = error(declaration, "#{reason}: #{clause}")
+
+    # R63: the parents form a forest. Each relation's chain of parents is
+    # walked once, without recursion; a chain that comes back to a
+    # relation already passed raises at that relation.
+    def forest(relations)
+      rooted = {}
+      relations.each_key do |start|
+        path = {}
+        name = start
+        until name.nil? || rooted.key?(name)
+          relation = relations.fetch(name)
+          raise ProgramError.new("the parents of #{name} lead back to it", at: relation.at) if path.key?(name)
+
+          path[name] = true
+          name = relation.parent&.relation
+        end
+        rooted.merge!(path)
+      end
+    end
 
     # index maps the declaration's column names to its columns.
     def clause(clause, declaration, index, references)
       key = (clause.key || []).freeze
       unknown = key.find { !index.key?(_1) }
-      error(declaration, "clause #{clause} names no column #{unknown}") if unknown
-      error(declaration, "clause #{clause} names a column twice") if key.uniq.size < key.size
+      clause_error(declaration, clause, "the clause names no column of #{declaration.name}: #{unknown}") if unknown
+      clause_error(declaration, clause, "the clause names a column twice") if key.uniq.size < key.size
       if %i[lone one].include?(clause.word) && key.size == index.size
-        error(declaration, "clause #{clause} names every column, so it always holds")
+        clause_error(declaration, clause, "the clause names every column, so it always holds")
       end
       if %i[some one].include?(clause.word) && clause.key && references.none? { _1.over?(key) }
-        error(declaration, "clause #{clause} needs the columns of one reference, such as a column typed by a relation")
+        clause_error(declaration, clause, "the clause needs the columns of one reference, " \
+                                          "such as a column typed by a relation or the relation's parent")
       end
       Clause.new(word: clause.word, key:, at: clause.at)
     end

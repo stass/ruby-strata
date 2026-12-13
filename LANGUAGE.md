@@ -55,7 +55,7 @@ reserved: where a name is expected, one of them raises `ParseError`.
 `relation` and `forbid` begin a declaration or a constraint only at the
 start of a statement and followed by a name; anywhere else they are
 ordinary names, so a column may be called `relation`. Every other word
-(`one`, `lone`, `some`, `per`, `count`, `sum`, `min`, `max`, the type
+(`one`, `lone`, `some`, `per`, `in`, `count`, `sum`, `min`, `max`, the type
 and function names) is an ordinary name outside the place that gives it a
 meaning. An upper-case letter outside a symbol, string or comment starts
 no token (R3).
@@ -161,7 +161,7 @@ answers) is in this order.
 **R12. Declaration form.** `relation name(column: type, ...) clauses.`
 declares a relation: at least one column, the column names distinct
 (otherwise building the program raises `ProgramError`), then optional
-clauses (R15). Every relation that a fact, a block, an atom, a head or a
+clauses (R15, R63). Every relation that a fact, a block, an atom, a head or a
 type names must be declared exactly once across the program's rules
 sources; an undeclared one, or a second declaration, raises
 `ProgramError`. A relation may not be named `integer`, `symbol` or
@@ -182,9 +182,11 @@ rows, stated and derived.
 A *reference* of a relation is a list of its columns, in order, and a
 *target* relation: the columns' values, taken together, must be the
 first values of some row of the target, its first column's value for
-the first column of the reference and so on. Each column typed by a
-domain is a reference of that one column to its domain; these are a
-relation's references.
+the first column of the reference and so on. A relation's references
+are: each column typed by a domain, a reference of that one column to
+its domain, in column order; then its parent clause (R63), a reference
+of its first columns to its parent. A parent that is also the domain of
+its one column is one reference with that column's.
 
 **R14. Refused column names.** A column may not be named after a method
 that every row answers to: building the program raises `ProgramError`
@@ -205,16 +207,24 @@ and does not count, so the answer does not depend on what else the
 process has required.
 
 **R15. Clauses.** After the columns' `)` come zero or more clauses,
-separated by commas. A clause is `lone`, `some` or `one`, optionally
-followed by `per` and a key: a column name, or a parenthesised,
-comma-separated list of column names. Building the program raises
-`ProgramError` when a key names an unknown column or names a column
-twice; when a `lone` or `one` key names every column of the relation
-(such a key always holds); when `some` or `one` has a key whose columns
-are not exactly the columns of one of the relation's references (R13),
-in any order; and when two clauses of one
-declaration have the same set of key columns, whatever their words
-(`lone per a, one per a`; `lone, some`).
+separated by commas. A clause is a parent clause (R63), or `lone`,
+`some` or `one`, optionally followed by `per` and a key: a column name,
+or a parenthesised, comma-separated list of column names. Building the
+program raises `ProgramError` when a key names an unknown column or
+names a column twice; when a `lone` or `one` key names every column of
+the relation (such a key always holds, so a relation whose columns are
+all parent columns says `some`); when `some` or `one` has a key whose
+columns are not exactly the columns of one of the relation's references
+(R13), in any order; and when two clauses of one declaration have the
+same set of key columns, whatever their words (`lone per a, one per a`;
+`lone, some`). A key with the columns of the parent's reference ranges
+over the parent (R17); any other key over the one reference with its
+columns. Two references have a key's columns only when a one-column
+parent stands on a domain column. The key then ranges over the parent
+whatever the domain holds: R63 checks only that the base types agree,
+so the parent may hold values the domain lacks, and a row with such a
+value is `Dangling` from the domain. Each reference reports a row
+missing from it on its own (R20).
 
 **R16. `lone`.** `lone per C` allows at most one row for each combination
 of values of the columns C. For each such combination held by two or
@@ -224,8 +234,8 @@ order, to the combination, and whose `rows` are all rows with it. `lone`
 without `per` allows at most one row in the relation; more give one
 `Duplicate` with the key `{}` and all the rows.
 
-**R17. `some`.** `some per C` ranges over the reference whose columns
-are C (R15). It requires, for each distinct combination of the first
+**R17. `some`.** `some per C` ranges over the reference R15 gives for
+C, a column's domain or the parent. It requires, for each distinct combination of the first
 values of the target's rows, as many as the reference has columns, at
 least one row holding the combination in the reference's columns. For
 each combination without such a row there is one `Missing` finding
@@ -235,7 +245,7 @@ domain column c, `{c: value}` for each value of the domain no row's c
 holds. `some` without `per` requires at
 least one row; an empty relation gives one `Missing` with the key `{}`.
 
-**R18. `one`.** `one per c` is `lone per c` and `some per c` together,
+**R18. `one`.** `one per C` is `lone per C` and `some per C` together,
 and `one` without `per` is `lone` and `some` together: either kind of
 finding, or both for different values, can follow from it.
 
@@ -259,7 +269,7 @@ reference's columns in order, and `target`, the target's name: for a
 domain column, a value of the right base type that is not among the
 domain's values. A reference with a `Misfit` in one of its columns gives
 no `Dangling`, and each reference reports on its own, so one row may
-dangle from several. The finding's row is the row as stated or derived. A
+dangle from several, such as from its column's domain and from its parent at once. The finding's row is the row as stated or derived. A
 value whose base type is not its column's binds no variable: an atom
 that would bind a variable to it does not match that row, so a rule
 never computes with a value of the wrong type.
@@ -556,8 +566,9 @@ needs an integer x); `min` and `max` give x's base type.
 **R44. The dependency graph.** A relation depends on every relation in
 the body of a rule with that head (in positive atoms, negated atoms and
 aggregate braces alike) and on the target of each of its references
-(R13), such as the domain typing one of its columns. Relations that depend on each other, directly or through
-others, form one *node*; a relation that depends on nothing in a cycle
+(R13), such as the domain typing one of its columns and its parent
+(R63). Relations that depend on each other, directly or through others,
+form one *node*; a relation that depends on nothing in a cycle
 is a node of its own. A constraint depends on the relations of its body.
 
 **R45. Stratification.** A node must be complete before anything negates
@@ -621,8 +632,12 @@ causes is a finding.
 relations has a finding (`Restated` included). A node that depends on an
 unclean or skipped node is skipped: its rules do not run, its relations
 are not checked, it reports no findings but `Restated`, and it counts as
-unclean for what depends on it. A constraint that depends on an unclean
-or skipped node is skipped. `Report#skipped` lists the names of the
+unclean for what depends on it; so a relation whose domain or parent
+lies in another node that is unclean is skipped (R44). The relations of
+one node are not skipped for each other: a relation in the node of its
+domain or parent is checked in full beside it, whatever that one's
+findings. A constraint that depends on an unclean or skipped node is
+skipped. `Report#skipped` lists the names of the
 skipped relations and constraint labels as symbols, ordered by R11. An
 unclean node that did not fail is itself evaluated and checked in full;
 a failed one reports only its `Failure` (R40).
@@ -657,7 +672,8 @@ edit share its location), then by kind in the order
 `Misfit` by row (R11), then by the column's position in the
 declaration; `Dangling` by row, then by the position of the reference's
 first column in the declaration, then by the reference's number of
-columns; `Duplicate` and `Missing` by the clause's position in
+columns, a column's domain before a one-column parent on that column;
+`Duplicate` and `Missing` by the clause's position in
 the declaration, then by the key's values in key order.
 
 **R53. Printable reports.** A finding's `to_s` and an error's message are
@@ -816,13 +832,40 @@ typed by. A row a facts source or an edit states (R23, R57) adds no
 known value, since the program is built from its rules sources alone. A
 query (R58) is exempt, and may name a value a database added.
 
+## 17. Parents
+
+**R63. Parent clauses.** A clause `in r(c1, ..., ck)`, k >= 1, makes
+`r` the relation's *parent*: a reference (R13) of the columns c1 to ck
+to `r`, so the values of a row's first k columns, in order, must be the
+first k values of some row of `r`, stated or derived (R20).
+
+```
+relation field(record: symbol, column: symbol).
+relation field_type(record: symbol, column: symbol, enum: symbol)
+    one per (record, column), in field(record, column).
+```
+
+Building the program raises `ProgramError` when: a declaration has two
+parent clauses; `r` is not a declared relation; c1 to ck are not the
+declaration's first k columns in declaration order; k exceeds the number
+of columns of `r`; the base type of some ci is not the base type of the
+i-th column of `r`; or the parents lead back round to a relation already
+passed, a relation that is its own parent included. A one-column parent
+may stand beside a domain type on the same column: the type gives the
+column's base type and the values the domain allows, the parent the
+values the relation nests under and its place in the nesting. Neither
+set need lie in the other; a row's value must be in both (R20), and a
+key over the column ranges over the parent (R15). The parents form a
+forest, so a reader can walk the nesting from any relation up to a
+relation without a parent.
+
 ## Errors
 
 | Error | Raised by | Rules |
 |---|---|---|
 | `SourceError` | building a program, database or query: a source not UTF-8, holding NUL, or too long | R1, R58 |
 | `ParseError` | building a program, database or query: text outside the grammar | R2 to R9, R19, R21, R25, R32, R41, R46 |
-| `ProgramError` | building a program, database or query: an ill-formed program | R12 to R15, R19, R21, R24 to R30, R38, R42, R45, R46, R47, R58, R62 |
+| `ProgramError` | building a program, database or query: an ill-formed program | R12 to R15, R19, R21, R24 to R30, R38, R42, R45, R46, R47, R58, R62, R63 |
 | `ValueError` | building a row, binding a query keyword or printing a statement's constant: not a Strata value; `Strata.dump` given anything but a row; a source `name:` that is not a String or a list of Strings as long as the texts | R51, R56, R58, R61 |
 | `RowError` | an edit that changes nothing or removes a row a rules source states; `fetch` finding no row or several | R55, R57 |
 | `Rejected` | `check!` on a database with findings | R54 |
@@ -914,8 +957,10 @@ so the owner can check each one.
     reports nothing else (R40); `Restated` belongs to the statements, so
     it is always reported.
 15. A key naming every column is refused for `lone` and `one` (R15), as
-    is a repeated key; `some` and `one` with `per` take exactly one
-    domain-typed column, as all the tables' uses do.
+    is a repeated key; `some` and `one` with `per` take a key whose
+    columns are exactly those of one of the relation's references (R13),
+    a domain column or the parent's columns, so the key has a target
+    whose first values it ranges over (R17).
 16. Findings have a total order (R52), so a negative test compares an
     exact list; that order, a violation's bindings and rows, and a
     duplicate's key follow the text, so the order independence of the
@@ -1011,3 +1056,14 @@ so the owner can check each one.
     integer literal count as part of the constant in an expression too,
     so `x != -1` is checked as `r(x: -1)` is
     (docs/design-parents-and-symbols.md section 3).
+34. A one-column parent on a domain column leaves the relation two
+    references of that column. Both stay in the list and each reports
+    its own `Dangling` (R20), the domain's first (R52, which names the
+    tie its other keys leave); a key over the column ranges over the
+    parent (R15), stated as a rule rather than left to the list's order,
+    whatever the domain holds: R63 compares base types only, so a parent
+    value the domain lacks is not a `ProgramError` but a `Dangling` from
+    the domain of each row that holds it.
+    A parent that is the column's domain itself is one reference, so a
+    row missing from it gives one `Dangling`, not two equal ones
+    (docs/design-parents-and-symbols.md section 2).

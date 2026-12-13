@@ -282,27 +282,33 @@ module Strata
     # target's first values to report each Missing.
     def check(relation)
       table = @tables.fetch(relation.name)
-      probes = table.rows.empty? ? [] : relation.references.map { probe(relation, _1) }
+      probes = table.rows.empty? ? [] : relation.references.each_with_index.map { probe(relation, _1, _2) }
       table.rows.each { fit(relation, _1, probes) }
       bases = relation.columns.to_h { [_1.name, Finding.base(_1)] }.freeze
       relation.clauses.each_with_index { |clause, position| clause(relation, table, clause, position, bases) }
     end
 
     # A reference of the relation being checked: the positions of its
-    # columns and the set of its target's first values.
-    Probe = Data.define(:reference, :positions, :starts)
+    # columns, the set of its target's first values, and its place in
+    # Relation#references.
+    Probe = Data.define(:reference, :positions, :starts, :place)
 
-    def probe(relation, reference)
+    def probe(relation, reference, place)
       positions = reference.columns.map { column_index(relation, _1) }
-      Probe.new(reference:, positions:, starts: firsts(reference.target, positions.size))
+      Probe.new(reference:, positions:, starts: firsts(reference.target, positions.size), place:)
     end
 
     # R20 for one row: its misfits, and each reference whose columns'
     # values are not the first values of a row of its target. A misfit in
     # one of the columns is the row's finding there, so that reference
-    # gives none. A row's findings share its row Data and sort key.
+    # gives none. A row's findings share its row Data and sort key. R52
+    # orders a Dangling by row, the reference's first column and its
+    # width, then by the reference's place in Relation#references, which
+    # puts a column's domain before a one-column parent on the same column.
     def fit(relation, values, probes)
-      misfits = relation.columns.each_with_index.filter_map { |column, position| position if misfit?(column, values[position]) }
+      misfits = relation.columns.each_with_index.filter_map do |column, position|
+        position if misfit?(column, values[position])
+      end
       dangling = probes.reject do |probe|
         probe.starts.key?(values.values_at(*probe.positions)) || probe.positions.intersect?(misfits)
       end
@@ -313,7 +319,7 @@ module Strata
       row = row_data(relation.name, values)
       misfits.each { report(Misfit, at:, order: [key, _1], row:, column: relation.columns[_1].name) }
       dangling.each do |probe|
-        report(Dangling, at:, order: [key, probe.positions.first, probe.positions.size],
+        report(Dangling, at:, order: [key, probe.positions.first, probe.positions.size, probe.place],
                          row:, columns: probe.reference.columns, target: probe.reference.target)
       end
       @unclean[relation.name] = true

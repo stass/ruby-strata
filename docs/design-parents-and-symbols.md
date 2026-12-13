@@ -74,7 +74,7 @@ relation are always named.
 ### 2.2 R63: parent clauses
 
 **R63. Parent clauses.** A clause `in r(c1, ..., ck)`, k >= 1, makes
-`r` the relation's *parent*: a reference (R20) of c1 to ck to `r`.
+`r` the relation's *parent*: a reference (R13) of c1 to ck to `r`.
 Building the program raises `ProgramError` when: a declaration has two
 parent clauses; `r` is not a declared relation; c1 to ck are not the
 declaration's first k columns in declaration order; k exceeds the number
@@ -84,8 +84,10 @@ already passed, a relation that is its own parent included.
 
 `in` is an ordinary name outside a clause (R4). A one-column parent may
 stand beside a domain type on the same column: the type gives the
-column's base type and widest set of values, the parent a narrower set
-and the relation's place in the nesting.
+column's base type and the values the domain allows, the parent the
+values the relation nests under and its place in the nesting. R63
+compares base types only, so neither set need lie in the other; a row's
+value must be in both (R20).
 
 Parent cycles are refused although they could be evaluated (their
 relations would form one node, as mutually typed relations do): a
@@ -102,7 +104,10 @@ gives a `Dangling` finding with `row`, `columns` (the reference's
 columns, in order) and `target` (the target's name). A reference with a
 `Misfit` in one of its columns gives no `Dangling`. Each reference
 reports on its own, so a row may dangle from its column's domain and
-from its parent at once.
+from its parent at once. A parent that is the domain of its one column
+is the same reference as that column's, columns and target alike, and
+the relation's list holds it once, so a row missing from it gives one
+`Dangling`, not two equal ones.
 
 `Dangling#columns` and `#target` replace `Dangling#column`. One finding
 kind serves both sources of references, the seven kinds stay seven, and
@@ -125,9 +130,15 @@ today's rule, word for word.
 
 When two references have the key's columns, which happens only for a
 one-column parent on a domain-typed column, the key ranges over the
-parent. R63 already confines the column's values to the parent's, so
-ranging over the wider domain could be satisfied only when the two sets
-are equal, and then both readings agree.
+parent, whatever the domain holds. The parent says which values the
+relation nests under, the domain only which values its column allows,
+and R63 compares base types only, so the parent may hold values the
+domain lacks. Under `some` over the column such a value cannot be
+satisfied: without a row it gives a `Missing`, and a row holding it is
+`Dangling` from the domain. Both references stay in the relation's
+list, so each still reports its own `Dangling` (section 2.3); R15
+states that the key takes the parent's, rather than leaving the choice
+to the list's order.
 
 R18 is unchanged: `one` is `lone` and `some` over the same key. R15's
 refusal of a `lone` or `one` key naming every column stands, so a
@@ -138,13 +149,15 @@ relation whose columns are all parent columns says `some`.
 * **R44.** A relation depends on the target of each of its references.
   For domains this is the existing rule. So a target's node is
   complete, or is the relation's own node, before the references are
-  checked, and a relation whose parent is unclean is skipped (R50) like
-  the reader of any unclean relation.
+  checked, and a relation whose parent is unclean in an earlier node is
+  skipped (R50) like the reader of any unclean relation; its own node
+  is not skipped for itself.
 * **R51.** Unchanged: a `Dangling` is located at the row's first
   statement, or at the head of the first rule that derives it.
 * **R52.** `Dangling` findings of one location order by row (R11), then
   by the position of the reference's first column, then by its number of
-  columns.
+  columns, then a column's domain before a one-column parent on that
+  column, the one tie the other keys leave.
 * **R21.** Blocks are unchanged.
 
 ### 2.6 The interface
@@ -172,19 +185,18 @@ list. `Program#constraints` gives each constraint's `label`.
 * `lib/strata/declarations.rb`: `Parent`, the checks of R63, and each
   relation's list of references, built once from its domain columns and
   its parent. The key rule of R15 and the dependency edges of
-  `lib/strata/program.rb` read that list and no longer ask about domain
-  columns themselves.
+  `lib/strata/program.rb` read that list, not the columns' types.
 * `lib/strata/evaluator.rb`, `lib/strata/findings.rb`: where a node's
   relations are checked against their declarations, one pass over the
   relation's rows probes, for each reference, a set of the target's
   first-k projections, and each `some` key is one pass over that set
-  probing the relation. Both are linear in the rows and count no step
-  (R60), as the other clause checks count none. The findings of one row
-  share its row value and sort key.
+  probing the relation. Both are linear in the rows and, like the
+  `lone` checks, count no step (R60). The findings of one row share its
+  row value and sort key.
 
-The check probes each row once for each reference, replacing the probe
-for each domain column; it is not compiled to a constraint plan, which
-would add step counting to something that cannot run away.
+The check probes each row once for each reference; it is not compiled
+to a constraint plan, which would add step counting to something that
+cannot run away.
 
 ## 3. A constant must be a possible value of its column
 
@@ -320,8 +332,8 @@ Names (R4) are unchanged: relations, columns, variables and labels stay
 `[a-z][a-z0-9_]*`, and an upper-case letter still starts no token. In a
 symbol the colon starts the token, so no rule about names is touched.
 Every name is still a symbol's spelling, which `Report#skipped` and the
-schema interface rely on; the converse no longer holds and nothing
-needs it.
+schema interface rely on; not every symbol's spelling is a name, and
+nothing needs it to be.
 
 A leading capital is allowed although the second user asked only for
 capitals after a lower-case letter. "A letter, then letters, digits and

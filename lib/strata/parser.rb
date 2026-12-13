@@ -160,7 +160,9 @@ module Strata
 
     def clause
       token = peek
-      fail_at(token, "lone, some or one") unless token.name?(:lone, :some, :one)
+      return parent_clause if token.name?(:in)
+
+      fail_at(token, "lone, some, one or in") unless token.name?(:lone, :some, :one)
       take
       key = peek.name?(:per) ? take.then { clause_key } : nil
       Syntax::Clause.new(word: token.value, key:, at: token.at)
@@ -170,6 +172,16 @@ module Strata
       return [name] unless accept("(")
 
       comma_list { name }.tap { expect(")") }
+    end
+
+    # R63: `in r(c1, ..., ck)`, at least one column.
+    def parent_clause
+      at = take.at
+      relation = name
+      expect("(")
+      columns = comma_list { name }
+      expect(")")
+      Syntax::ParentClause.new(relation:, columns:, at:)
     end
 
     def query
