@@ -36,3 +36,19 @@ sections 12, 13 and 14 are sections 10, 11 and 12 here.
   user's tables with the constant checks of R30 and R62 and fix, or
   narrow the check for, each constant they refuse.
   Component: `lib/strata/checker.rb`.
+
+* [High] **Follow-ups from a second user's converted tables.** Three
+  packages, each designed and none built. A `some` or `one` key ranges
+  over the combinations every reference on its columns or a subset of
+  them admits, which ends the `Missing` findings no row can answer when
+  a column's domain is narrower than its parent, and a parent's matched
+  columns must be a declared key of the parent
+  ([docs/design-parents-and-symbols.md](docs/design-parents-and-symbols.md)
+  sections 2.2 and 2.4, with experiment E3). `db.with(text:, name:)`
+  reads an edit's rows from facts text and locates them there, and
+  `join(w, sep) { ... }` folds text in R11 order
+  ([docs/design-join-and-named-edits.md](docs/design-join-and-named-edits.md)).
+  Component: `lib/strata/declarations.rb`, `lib/strata/evaluator.rb`;
+  `lib/strata/database.rb`, `lib/strata/errors.rb`;
+  `lib/strata/parser.rb`, `lib/strata/syntax.rb`,
+  `lib/strata/checker.rb`, `lib/strata/plan.rb`.

@@ -13,6 +13,11 @@ with upper-case letters, `symbol` and `is_symbol`, and rows added to
 any relation)
 are designed in [design-parents-and-symbols.md](design-parents-and-symbols.md).
 
+Two more that its converted tables ask for (an edit that reads its rows
+from facts text and locates them there, and a `join` aggregate that
+writes folded text in order) are designed in
+[design-join-and-named-edits.md](design-join-and-named-edits.md).
+
 The engine is named Strata (section 11). Everything this document says
 about Strata's own speed and size is **provisional** until its first
 user's experiment E1 (section 1) has measured it; each such value says
