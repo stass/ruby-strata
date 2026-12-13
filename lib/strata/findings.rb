@@ -80,9 +80,9 @@ module Strata
     include Finding
     def message = "#{row_text(row)}: #{column} does not fit its type"
   end
-  Dangling = Data.define(:row, :column, :location) do
+  Dangling = Data.define(:row, :columns, :target, :location) do
     include Finding
-    def message = "#{row_text(row)}: #{column} is not in its domain"
+    def message = "#{row_text(row)}: no row of #{target} begins with its #{columns.join(', ')}"
   end
   Duplicate = Data.define(:relation, :key, :rows, :location) do
     include Finding

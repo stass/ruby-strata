@@ -177,6 +177,20 @@ class TestStrataEval < Minitest::Test
     assert_equal 1, program[:a].row.new(x: 1).x
   end
 
+  def test_a_relations_references_are_its_domain_columns_in_order
+    text = "relation d(n: symbol).\nrelation e(n: symbol).\nrelation u(y: e, w: integer, x: d).\n"
+    program = Strata.program(text:)
+    assert_equal [Strata::Reference.new(columns: [:y], target: :e), Strata::Reference.new(columns: [:x], target: :d)],
+                 program[:u].references
+    assert_empty program[:d].references
+  end
+
+  def test_a_dangling_finding_prints_its_columns_and_target
+    text = "relation device(name: symbol).\nrelation reg(owner: device).\nreg(owner: :tv).\n"
+    finding = Strata.program(text:).database.check.findings.first
+    assert_equal "(text):3:1: reg(owner: :tv): no row of device begins with its owner", finding.to_s
+  end
+
   def limited(text, **limits) = Strata.program(text:).database.check(limits: Strata::Limits.new(**limits))
 
   def test_the_step_limit_stops_a_cross_product_at_its_rule

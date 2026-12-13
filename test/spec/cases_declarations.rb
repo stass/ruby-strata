@@ -237,6 +237,20 @@ module StrataSpec
       ] }
     ),
     Case.new(
+      rule: :R17, title: "a missing key maps the key column to the target's first value, once for rows sharing it",
+      rules: <<~'DL',
+        relation seen(name: symbol, at: integer).
+        relation device(name: symbol, bus: symbol).
+        relation reg(id: symbol, dev: device) some per dev.
+        seen(name: :tv, at: 1).
+        device(name: :iob, bus: :pci).
+        device(name: :tv, bus: :usb).
+        device(name:, bus: :q) if seen(name:, at: 1).
+        reg(id: :r1, dev: :iob).
+      DL
+      expect: { findings: [{ missing: :reg, key: { dev: :tv }, at: [3, 1] }] }
+    ),
+    Case.new(
       rule: :R17, title: "some without per requires a row",
       rules: "relation r(x: integer) some.\n",
       expect: { findings: [{ missing: :r, key: {}, at: [1, 1] }] }
@@ -323,7 +337,7 @@ module StrataSpec
       DL
       expect: { findings: [
         { misfit: [:reg, { dev: "iob" }], column: :dev, at: [4, 1] },
-        { dangling: [:reg, { dev: :tv }], column: :dev, at: [5, 1] }
+        { dangling: [:reg, { dev: :tv }], columns: [:dev], target: :dev, at: [5, 1] }
       ] }
     ),
     Case.new(
@@ -348,7 +362,35 @@ module StrataSpec
         seen(name: :tv).
         reg(dev: name) if seen(name:).
       DL
-      expect: { findings: [{ dangling: [:reg, { dev: :tv }], column: :dev, at: [7, 1] }] }
+      expect: { findings: [{ dangling: [:reg, { dev: :tv }], columns: [:dev], target: :dev, at: [7, 1] }] }
+    ),
+    Case.new(
+      rule: :R20, title: "a dangling row names its reference's column and the target it misses",
+      rules: <<~'DL',
+        relation device(name: symbol, kind: symbol).
+        relation reg(id: symbol, owner: device).
+        device(name: :iob, kind: :bus).
+        reg(id: :r1, owner: :iob).
+        reg(id: :r2, owner: :bus).
+      DL
+      expect: { findings: [
+        { dangling: [:reg, { id: :r2, owner: :bus }], columns: [:owner], target: :device, at: [5, 1] }
+      ] }
+    ),
+    Case.new(
+      rule: :R20, title: "each reference of a row reports on its own",
+      rules: <<~'DL',
+        relation dev(name: symbol).
+        relation reg(name: symbol).
+        relation use(a: dev, b: reg, c: dev).
+        dev(name: :iob).
+        reg(name: :mode).
+        use(a: :tv, b: :mode, c: :tv).
+      DL
+      expect: { findings: [
+        { dangling: [:use, { a: :tv, b: :mode, c: :tv }], columns: [:a], target: :dev, at: [6, 1] },
+        { dangling: [:use, { a: :tv, b: :mode, c: :tv }], columns: [:c], target: :dev, at: [6, 1] }
+      ] }
     ),
     Case.new(
       rule: :R20, title: "a misfit value binds no variable of a rule in its node",

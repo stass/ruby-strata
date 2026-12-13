@@ -175,15 +175,16 @@ list. `Program#constraints` gives each constraint's `label`.
   `lib/strata/program.rb` read that list and no longer ask about domain
   columns themselves.
 * `lib/strata/evaluator.rb`, `lib/strata/findings.rb`: where a node's
-  relations are checked against their declarations, each reference is
-  one pass over the relation's rows probing a set of the target's
-  first-k projections, and each `some` key one pass over that set
+  relations are checked against their declarations, one pass over the
+  relation's rows probes, for each reference, a set of the target's
+  first-k projections, and each `some` key is one pass over that set
   probing the relation. Both are linear in the rows and count no step
-  (R60), as today's domain and clause checks count none.
+  (R60), as the other clause checks count none. The findings of one row
+  share its row value and sort key.
 
-The check is one loop over references, replacing the loop over domain
-columns; it is not compiled to a constraint plan, which would add step
-counting to something that cannot run away.
+The check probes each row once for each reference, replacing the probe
+for each domain column; it is not compiled to a constraint plan, which
+would add step counting to something that cannot run away.
 
 ## 3. A constant must be a possible value of its column
 

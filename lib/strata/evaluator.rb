@@ -31,8 +31,11 @@ module Strata
   # relations and of the relations it reads, and the budget, and changes
   # only what an Outcome and the Record keep: its findings, whether it is
   # unclean, its relations' rows and its counts. What else a check keeps
-  # (row origins, domains, pending rows, an aggregate's folds) belongs to
-  # one node, or one constraint, alone.
+  # (row origins, pending rows, an aggregate's folds) belongs to one node,
+  # or one constraint, alone. The first values of references' targets are
+  # kept for the whole check and shared by the nodes that read them, but
+  # a target's are first cached only once its rows have reached their
+  # fixed point, so they are what any node would compute from its rows.
   #
   # store is the table class, a seam for tests that replace it.
   class Evaluator
@@ -73,7 +76,7 @@ module Strata
       @stated_at = {}
       @origin = Hash.new { |origins, name| origins[name] = {} }
       @pending = Hash.new { |pending, table| pending[table] = {} }
-      @domains = {}
+      @firsts = {} # [target name, k] => its rows' first k values, see firsts
     end
 
     def call
@@ -273,28 +276,47 @@ module Strata
     end
 
     # R20 and R16 to R18 for one relation of a node that did not fail.
+    # The rows are one pass for misfits and references, and each clause
+    # one pass more, counting no step (R60). The pass over the rows of an
+    # empty relation probes no target; a some clause still reads its
+    # target's first values to report each Missing.
     def check(relation)
       table = @tables.fetch(relation.name)
-      table.rows.each { fit(relation, _1) }
+      probes = table.rows.empty? ? [] : relation.references.map { probe(relation, _1) }
+      table.rows.each { fit(relation, _1, probes) }
       bases = relation.columns.to_h { [_1.name, Finding.base(_1)] }.freeze
       relation.clauses.each_with_index { |clause, position| clause(relation, table, clause, position, bases) }
     end
 
-    # A row's findings share its row Data and sort key.
-    def fit(relation, values)
-      row = nil
-      key = nil
-      relation.columns.each_with_index do |column, position|
-        value = values[position]
-        kind = if misfit?(column, value) then Misfit
-               elsif column.type.is_a?(Domain) && !domain(column.type.relation).key?(value) then Dangling
-               end
-        next unless kind
+    # A reference of the relation being checked: the positions of its
+    # columns and the set of its target's first values.
+    Probe = Data.define(:reference, :positions, :starts)
 
-        report(kind, at: row_location(relation.name, values), order: [key ||= Order.row_key(values), position],
-                     row: row ||= row_data(relation.name, values), column: column.name)
-        @unclean[relation.name] = true
+    def probe(relation, reference)
+      positions = reference.columns.map { column_index(relation, _1) }
+      Probe.new(reference:, positions:, starts: firsts(reference.target, positions.size))
+    end
+
+    # R20 for one row: its misfits, and each reference whose columns'
+    # values are not the first values of a row of its target. A misfit in
+    # one of the columns is the row's finding there, so that reference
+    # gives none. A row's findings share its row Data and sort key.
+    def fit(relation, values, probes)
+      misfits = relation.columns.each_with_index.filter_map { |column, position| position if misfit?(column, values[position]) }
+      dangling = probes.reject do |probe|
+        probe.starts.key?(values.values_at(*probe.positions)) || probe.positions.intersect?(misfits)
       end
+      return if misfits.empty? && dangling.empty?
+
+      at = row_location(relation.name, values)
+      key = Order.row_key(values)
+      row = row_data(relation.name, values)
+      misfits.each { report(Misfit, at:, order: [key, _1], row:, column: relation.columns[_1].name) }
+      dangling.each do |probe|
+        report(Dangling, at:, order: [key, probe.positions.first, probe.positions.size],
+                         row:, columns: probe.reference.columns, target: probe.reference.target)
+      end
+      @unclean[relation.name] = true
     end
 
     def misfit?(column, value)
@@ -303,13 +325,19 @@ module Strata
       column.type.is_a?(Interval) && !(column.type.low..column.type.high).cover?(value)
     end
 
-    def domain(name) = @domains[name] ||= @tables.fetch(name).rows.to_h { [_1.first, true] }
+    def column_index(relation, name) = relation.columns.index { _1.name == name }
+
+    # The first k values of each row of a relation, as a set, cached for
+    # the whole check. Only a target's first values are asked for, by a
+    # node that reads it or by its own node, after the node's fixed
+    # point: its rows are final when its set is first cached.
+    def firsts(name, k) = @firsts[[name, k]] ||= @tables.fetch(name).rows.to_h { [_1.take(k), true] }
 
     def row_location(name, values) =
       @stated_at[[name, values]] || location_of(@program.rules.fetch(@origin[name].fetch(values)).statement)
 
     def clause(relation, table, clause, position, bases)
-      columns = clause.key.map { |name| relation.columns.index { _1.name == name } }
+      columns = clause.key.map { column_index(relation, _1) }
       duplicates(relation, table, clause, position, columns, bases) if %i[lone one].include?(clause.word)
       missing(relation, table, clause, position, bases) if %i[some one].include?(clause.word)
     end
@@ -324,21 +352,31 @@ module Strata
       end
     end
 
+    # R17: each combination of first values of the target of the
+    # reference the key ranges over that no row holds in the key's
+    # columns. A combination comes in the reference's column order; the
+    # key lists its values in the clause's.
     def missing(relation, table, clause, position, bases)
-      if clause.key.empty?
-        return unless table.size.zero?
-
-        values = [[]]
-      else
-        column = relation.columns.index { _1.name == clause.key.first }
-        held = table.rows.to_h { [_1[column], true] }
-        values = domain(relation.columns[column].type.relation).keys.reject { held.key?(_1) }.map { [_1] }
-      end
-      values.each do |key|
-        report(Missing, at: relation.at, order: [position, Order.row_key(key)], bases:, relation: relation.name,
-                        key: clause.key.zip(key).to_h)
+      combinations = if clause.key.empty?
+                       table.size.zero? ? [[]] : []
+                     else
+                       reference = relation.find_reference(clause.key)
+                       order = clause.key.map { reference.columns.index(_1) }
+                       uncovered(relation, table, reference).map { _1.values_at(*order) }
+                     end
+      combinations.each do |values|
+        report(Missing, at: relation.at, order: [position, Order.row_key(values)], bases:, relation: relation.name,
+                        key: clause.key.zip(values).to_h)
         @unclean[relation.name] = true
       end
+    end
+
+    # The combinations of the reference's target's first values no row
+    # holds in the reference's columns, in the reference's column order.
+    def uncovered(relation, table, reference)
+      positions = reference.columns.map { column_index(relation, _1) }
+      held = table.rows.to_h { [_1.values_at(*positions), true] }
+      firsts(reference.target, positions.size).each_key.reject { held.key?(_1) }
     end
 
     # R47, R48, R50: the Ran of a constraint. One reading an unclean or

@@ -23,13 +23,23 @@ module Strata
   # A clause of R15. key is the list of key columns, empty without `per`.
   Clause = Data.define(:word, :key, :at)
 
-  # A declared relation. row is its row class, Data over the column names
-  # (docs/design.md section 5.2); by_name indexes the columns, so a
-  # lookup costs the same in a relation of any width.
-  Relation = Data.define(:name, :columns, :clauses, :at, :row, :by_name) do
-    def initialize(name:, columns:, clauses:, at:, row:, by_name: columns.to_h { [_1.name, _1] }.freeze) = super
+  # A reference of R13: the relation's columns, in order, whose values
+  # must be the first values of some row of the target relation. over?
+  # tells whether a key of R15 names exactly its columns, in any order.
+  Reference = Data.define(:columns, :target) do
+    def over?(key) = columns.sort == key.sort
+  end
+
+  # A declared relation. references lists its references, one for each
+  # column typed by a domain, in column order. row is its row class, Data
+  # over the column names (docs/design.md section 5.2); by_name indexes
+  # the columns, so a lookup costs the same in a relation of any width.
+  Relation = Data.define(:name, :columns, :clauses, :references, :at, :row, :by_name) do
+    def initialize(name:, columns:, clauses:, references:, at:, row:, by_name: columns.to_h { [_1.name, _1] }.freeze) =
+      super
     def column_names = columns.map(&:name)
     def find_column(name) = by_name[name]
+    def find_reference(key) = references.find { _1.over?(key) }
   end
 
   # Turns the declarations of a program into its relations (R12 to R15).
@@ -45,9 +55,11 @@ module Strata
       by_name.transform_values do |declaration|
         columns = declaration.columns.map { column(_1, declaration, by_name, roots) }
         index = columns.to_h { [_1.name, _1] }
-        clauses = declaration.clauses.map { clause(_1, declaration, index) }
+        references = references(columns)
+        clauses = declaration.clauses.map { clause(_1, declaration, index, references) }
         distinct_keys(clauses, declaration)
-        Relation.new(name: declaration.name, columns: columns.freeze, clauses: clauses.freeze, at: declaration.at, row: nil)
+        Relation.new(name: declaration.name, columns: columns.freeze, clauses: clauses.freeze, references:,
+                     at: declaration.at, row: nil)
       end.then { |relations| relations.transform_values { row_class(_1) } }
     end
 
@@ -124,8 +136,14 @@ module Strata
       end
     end
 
+    # R13: each domain column is a reference of that one column to its
+    # domain.
+    def references(columns) =
+      columns.select { _1.type.is_a?(Domain) }
+             .map { Reference.new(columns: [_1.name].freeze, target: _1.type.relation) }.freeze
+
     # index maps the declaration's column names to its columns.
-    def clause(clause, declaration, index)
+    def clause(clause, declaration, index, references)
       key = (clause.key || []).freeze
       unknown = key.find { !index.key?(_1) }
       error(declaration, "clause #{clause} names no column #{unknown}") if unknown
@@ -133,8 +151,8 @@ module Strata
       if %i[lone one].include?(clause.word) && key.size == index.size
         error(declaration, "clause #{clause} names every column, so it always holds")
       end
-      if %i[some one].include?(clause.word) && clause.key && !(key.size == 1 && index[key.first].type.is_a?(Domain))
-        error(declaration, "clause #{clause} needs one column typed by a relation")
+      if %i[some one].include?(clause.word) && clause.key && references.none? { _1.over?(key) }
+        error(declaration, "clause #{clause} needs the columns of one reference, such as a column typed by a relation")
       end
       Clause.new(word: clause.word, key:, at: clause.at)
     end

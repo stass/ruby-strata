@@ -38,7 +38,7 @@
 #
 #   { violation: label, bindings: {...}, rows: [row, ...] }
 #   { misfit: row, column: Symbol }
-#   { dangling: row, column: Symbol }
+#   { dangling: row, columns: [Symbol, ...], target: Symbol }
 #   { duplicate: relation, key: {...}, rows: [row, ...] }
 #   { missing: relation, key: {...} }
 #   { restated: row, first: [line, column] }
@@ -54,7 +54,7 @@ module StrataSpec
   EXTRAS = { rows: [], findings: %i[skipped printable], error: %i[stage at],
              answers: [], dump: [] }.freeze
   KINDS = { violation: %i[bindings rows], misfit: %i[column],
-            dangling: %i[column], duplicate: %i[key rows], missing: %i[key],
+            dangling: %i[columns target], duplicate: %i[key rows], missing: %i[key],
             restated: %i[first], failure: %i[operands] }.freeze
   ERRORS = %i[SourceError ParseError ProgramError ValueError RowError
               Rejected LimitError].freeze

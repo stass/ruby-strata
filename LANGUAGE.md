@@ -179,6 +179,13 @@ that lead back round to a relation already passed raise `ProgramError`.
 The values of a domain are the first-column values of all the domain's
 rows, stated and derived.
 
+A *reference* of a relation is a list of its columns, in order, and a
+*target* relation: the columns' values, taken together, must be the
+first values of some row of the target, its first column's value for
+the first column of the reference and so on. Each column typed by a
+domain is a reference of that one column to its domain; these are a
+relation's references.
+
 **R14. Refused column names.** A column may not be named after a method
 that every row answers to: building the program raises `ProgramError`
 for a column name that is a public instance method of `Data` defined by
@@ -203,8 +210,9 @@ followed by `per` and a key: a column name, or a parenthesised,
 comma-separated list of column names. Building the program raises
 `ProgramError` when a key names an unknown column or names a column
 twice; when a `lone` or `one` key names every column of the relation
-(such a key always holds); when `some` or `one` has a key that is not
-exactly one column typed by a domain; and when two clauses of one
+(such a key always holds); when `some` or `one` has a key whose columns
+are not exactly the columns of one of the relation's references (R13),
+in any order; and when two clauses of one
 declaration have the same set of key columns, whatever their words
 (`lone per a, one per a`; `lone, some`).
 
@@ -216,10 +224,15 @@ order, to the combination, and whose `rows` are all rows with it. `lone`
 without `per` allows at most one row in the relation; more give one
 `Duplicate` with the key `{}` and all the rows.
 
-**R17. `some`.** `some per c` requires, for each value of the domain of
-column c, at least one row whose c holds it. For each value without such
-a row there is one `Missing` finding whose `relation` is the relation's
-name and whose `key` is `{c: value}`. `some` without `per` requires at
+**R17. `some`.** `some per C` ranges over the reference whose columns
+are C (R15). It requires, for each distinct combination of the first
+values of the target's rows, as many as the reference has columns, at
+least one row holding the combination in the reference's columns. For
+each combination without such a row there is one `Missing` finding
+whose `relation` is the relation's name and whose `key` maps the key's
+columns, in the clause's order, to the combination's values: for a
+domain column c, `{c: value}` for each value of the domain no row's c
+holds. `some` without `per` requires at
 least one row; an empty relation gives one `Missing` with the key `{}`.
 
 **R18. `one`.** `one per c` is `lone per c` and `some per c` together,
@@ -239,10 +252,14 @@ relation's rows; a relation is a set of rows.
 **R20. Fit.** Each row, stated or derived, is checked against its
 relation's column types. A value whose base type is not the column's
 base type, or an integer outside the column's interval, gives a `Misfit`
-finding (`row`, `column`). A value of the right base type in a domain
-column that is not among the domain's values gives a `Dangling` finding
-(`row`, `column`). A row and column give at most one of the two, and
-`Misfit` wins. The finding's row is the row as stated or derived. A
+finding (`row`, `column`). A row whose values in a reference's columns
+(R13) are not, in order, the first values of some row of the target,
+stated or derived, gives a `Dangling` finding with `row`, `columns`, the
+reference's columns in order, and `target`, the target's name: for a
+domain column, a value of the right base type that is not among the
+domain's values. A reference with a `Misfit` in one of its columns gives
+no `Dangling`, and each reference reports on its own, so one row may
+dangle from several. The finding's row is the row as stated or derived. A
 value whose base type is not its column's binds no variable: an atom
 that would bind a variable to it does not match that row, so a rule
 never computes with a value of the wrong type.
@@ -538,8 +555,8 @@ needs an integer x); `min` and `max` give x's base type.
 
 **R44. The dependency graph.** A relation depends on every relation in
 the body of a rule with that head (in positive atoms, negated atoms and
-aggregate braces alike) and on every relation that types one of its
-columns. Relations that depend on each other, directly or through
+aggregate braces alike) and on the target of each of its references
+(R13), such as the domain typing one of its columns. Relations that depend on each other, directly or through
 others, form one *node*; a relation that depends on nothing in a cycle
 is a node of its own. A constraint depends on the relations of its body.
 
@@ -637,8 +654,10 @@ after every source, edit by edit in the order made, and the rows of one
 edit share its location), then by kind in the order
 `Violation`, `Misfit`, `Dangling`, `Duplicate`, `Missing`, `Restated`,
 `Failure`, then: violations by their bindings' values in variable order;
-`Misfit` and `Dangling` by row (R11), then by the column's position in
-the declaration; `Duplicate` and `Missing` by the clause's position in
+`Misfit` by row (R11), then by the column's position in the
+declaration; `Dangling` by row, then by the position of the reference's
+first column in the declaration, then by the reference's number of
+columns; `Duplicate` and `Missing` by the clause's position in
 the declaration, then by the key's values in key order.
 
 **R53. Printable reports.** A finding's `to_s` and an error's message are

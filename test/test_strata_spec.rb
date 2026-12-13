@@ -143,7 +143,8 @@ module StrataSpecShape
     in { violation: Symbol, bindings: Hash => bindings, rows: Array => rows }
       problem(symbol_keys?(bindings), "binding names are not Symbols") + rows.flat_map { row(_1) }
     in { misfit: subject, column: Symbol } then row(subject)
-    in { dangling: subject, column: Symbol } then row(subject)
+    in { dangling: subject, columns: [Symbol, *] => columns, target: Symbol }
+      problem(columns.all?(Symbol), "dangling columns are not Symbols") + row(subject)
     in { duplicate: Symbol, key: Hash => key, rows: Array => rows }
       problem(symbol_keys?(key), "key columns are not Symbols") + rows.flat_map { row(_1) }
     in { missing: Symbol, key: Hash => key }
@@ -252,7 +253,7 @@ module StrataSpecRun
     hash = case finding
            in Strata::Violation then { violation: finding.label, bindings: finding.bindings, rows: finding.rows.map { row(_1) } }
            in Strata::Misfit then { misfit: row(finding.row), column: finding.column }
-           in Strata::Dangling then { dangling: row(finding.row), column: finding.column }
+           in Strata::Dangling then { dangling: row(finding.row), columns: finding.columns, target: finding.target }
            in Strata::Duplicate then { duplicate: finding.relation, key: finding.key, rows: finding.rows.map { row(_1) } }
            in Strata::Missing then { missing: finding.relation, key: finding.key }
            in Strata::Restated then { restated: row(finding.row), first: [finding.first.line, finding.first.column] }

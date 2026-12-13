@@ -18,6 +18,12 @@ sections 12, 13 and 14 are sections 10, 11 and 12 here.
   Sharing a reused relation's frozen table (rows, membership and
   indexes) would remove the copy; measure first. Component:
   `lib/strata/evaluator.rb`, `lib/strata/store.rb`.
+* [Low] **R52 leaves a tie across relations.** Two findings of the same
+  kind, location and order key in different relations, such as one edit
+  stating two rows of equal values in different relations that both
+  dangle at the same position, are in an order that is deterministic
+  but that R52 does not give. Name the relation as a tiebreak.
+  Component: `lib/strata/evaluator.rb`, LANGUAGE.md R52.
 
 ## Planned features
 
@@ -32,8 +38,9 @@ sections 12, 13 and 14 are sections 10, 11 and 12 here.
 * [High] **References and known values.** The additions a second user
   needs before it can adopt Strata, designed in
   [docs/design-parents-and-symbols.md](docs/design-parents-and-symbols.md),
-  landing in its section 8 order. Remaining: parent clauses as
-  references, with the public schema interface, whose package also
+  landing in its section 8 order. Remaining: parent clauses (R63) as a
+  second source of references, beside domain columns (R13), with the
+  public schema interface, whose package also
   extends the edit property of section 7 (`test/test_strata_edit.rb`,
   the stating scenarios) to additions reaching a relation with a parent;
   and experiment E2 (its section 3.4): build the first user's tables

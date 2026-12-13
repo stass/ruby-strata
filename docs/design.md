@@ -182,7 +182,9 @@ forbid devs_odd if
 **Declarations.** `relation name(column: type, ...) clauses.` A type is
 `integer`, an interval `lo..hi`, `symbol`, `string`, or the name of a
 relation, a domain: the column then holds only values of that relation's
-first column. `lone per C` allows at most one row for each value of the
+first column. Such a column is a *reference* to its domain: a list of
+columns whose values must be the first values of some row of a target
+relation (R13). `lone per C` allows at most one row for each value of the
 columns `C` (a key); `some per c` requires a row for each value of column
 `c`'s domain; `one per c` is both; without `per` a clause bounds the
 whole relation. Every relation a program names is declared exactly once.
@@ -239,7 +241,7 @@ fields with equal counts both add.
   assignment, and takes the base type (integer, symbol or string) of the
   columns that bind it. Two base types on one variable, or in one
   comparison or function, are an error in the program. Intervals and
-  domains are checked on rows, stated and derived. A constant that
+  references (R13) are checked on rows, stated and derived. A constant that
   stands for a column (its term in an atom, its value in a head, or
   compared by `=` or `!=` with a variable filling it) is checked when the
   program is built: outside the column's interval it is an error in a
@@ -422,7 +424,7 @@ limits queries under them too.
 |---|---|---|
 | `Violation` | `label`, `bindings`, `rows` | a `forbid` body holds: its variables' values, and the rows its atoms matched |
 | `Misfit` | `row`, `column` | a value outside its column's type or interval |
-| `Dangling` | `row`, `column` | a value that is not in the column's domain |
+| `Dangling` | `row`, `columns`, `target` | a row whose values in a reference's columns (a column typed by a domain) are not the first values of any row of the target, the domain |
 | `Duplicate` | `relation`, `key`, `rows` | more than one row for a `lone` or `one` key |
 | `Missing` | `relation`, `key` | no row for a value that `some` or `one` requires |
 | `Restated` | `row`, `first` | a fact stated twice; `first` is where it was first stated |
@@ -616,8 +618,8 @@ state but the declarations and constraints refuse is a finding.
 ### 6.1 One graph
 
 The program's relations and constraints form a dependency graph: a rule's
-head reads the relations of its body, a column typed by a domain reads
-that domain, a constraint reads its body's relations. Relations that
+head reads the relations of its body, a reference (a column typed by a
+domain) reads its target, a constraint reads its body's relations. Relations that
 depend on each other form one node. This one graph gives stratification
 (a `not` or aggregate edge inside a node is the error of section 4), the
 order of evaluation (a node runs when the nodes it reads are complete),

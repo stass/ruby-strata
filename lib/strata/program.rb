@@ -153,13 +153,13 @@ module Strata
   end
 
   # The dependency graph of R44 and the stratification check of R45. A
-  # relation depends on the relations typing its columns and on every
+  # relation depends on the target of each of its references and on every
   # relation in the body of a rule that derives it.
   class Graph
     def initialize(relations, rules)
       @relations = relations
       @rules = rules
-      @edges = relations.to_h { |name, relation| [name, relation.columns.filter_map { _1.type.relation if _1.type.is_a?(Domain) }] }
+      @edges = relations.to_h { |name, relation| [name, relation.references.map(&:target)] }
       rules.each { @edges[_1.statement.head.relation].concat(Syntax.relations(_1.statement.body)) }
     end
 

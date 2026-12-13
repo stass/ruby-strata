@@ -258,7 +258,7 @@ module StrataSpec
         member(name: :hasOwnProperty).
         use(m: :HasOwnProperty).
       DL
-      expect: { findings: [{ dangling: [:use, { m: :HasOwnProperty }], column: :m }] }
+      expect: { findings: [{ dangling: [:use, { m: :HasOwnProperty }], columns: [:m], target: :member }] }
     ),
     Case.new(
       rule: :R7, title: "an upper-case letter outside a symbol still starts no token",

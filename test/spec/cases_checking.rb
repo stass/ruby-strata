@@ -249,7 +249,25 @@ module StrataSpec
       DL
       expect: { findings: [
         { misfit: [:g, { d: :nope, w: 7 }], column: :w, at: [3, 1] },
-        { dangling: [:g, { d: :nope, w: 7 }], column: :d, at: [3, 1] }
+        { dangling: [:g, { d: :nope, w: 7 }], columns: [:d], target: :d, at: [3, 1] }
+      ] }
+    ),
+    Case.new(
+      rule: :R52, title: "a row dangling from two domains orders by row, then by its references' first columns",
+      rules: <<~'DL',
+        relation a(name: symbol).
+        relation b(name: symbol).
+        relation s(y: symbol, x: symbol).
+        relation u(y: b, x: a).
+        s(y: :q, x: :p).
+        s(y: :p, x: :q).
+        u(y:, x:) if s(y:, x:).
+      DL
+      expect: { findings: [
+        { dangling: [:u, { y: :p, x: :q }], columns: [:y], target: :b, at: [7, 1] },
+        { dangling: [:u, { y: :p, x: :q }], columns: [:x], target: :a, at: [7, 1] },
+        { dangling: [:u, { y: :q, x: :p }], columns: [:y], target: :b, at: [7, 1] },
+        { dangling: [:u, { y: :q, x: :p }], columns: [:x], target: :a, at: [7, 1] }
       ] }
     ),
     Case.new(
@@ -431,7 +449,7 @@ module StrataSpec
         member(name: :hasOwnProperty).
       DL
       edits: [[:with, [:use, { m: :hasOwnProperty }], [:use, { m: :HasOwnProperty }]]],
-      expect: { findings: [{ dangling: [:use, { m: :HasOwnProperty }], column: :m }] }
+      expect: { findings: [{ dangling: [:use, { m: :HasOwnProperty }], columns: [:m], target: :member }] }
     ),
     Case.new(
       rule: :R56, title: "a mixed-case symbol binds a query variable",
@@ -631,7 +649,7 @@ module StrataSpec
       rules: "relation k(x: symbol).\nrelation e(x: k).\nk(x: :a).\ne(x: :b).\n",
       facts: ["k(x: :b).\n"],
       edits: [[:without, [:k, { x: :b }]]],
-      expect: { findings: [{ dangling: [:e, { x: :b }], column: :x }] }
+      expect: { findings: [{ dangling: [:e, { x: :b }], columns: [:x], target: :k }] }
     ),
 
     Case.new(

@@ -308,7 +308,7 @@ module StrataSpec
         w(s: "valueOf").
         use(m: symbol(s)) if w(s:).
       DL
-      expect: { findings: [{ dangling: [:use, { m: :valueOf }], column: :m }] }
+      expect: { findings: [{ dangling: [:use, { m: :valueOf }], columns: [:m], target: :member }] }
     ),
     Case.new(
       rule: :R37, title: "a symbol made by symbol in a head joins its domain",

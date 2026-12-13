@@ -207,7 +207,7 @@ module StrataSpec
         use(x: :a).
         use(x: :b).
       DL
-      expect: { findings: [{ dangling: [:use, { x: :b }], column: :x, at: [7, 1] }] }
+      expect: { findings: [{ dangling: [:use, { x: :b }], columns: [:x], target: :known, at: [7, 1] }] }
     ),
     Case.new(
       rule: :R44, title: "mutually recursive relations reach their joint fixpoint",
