@@ -84,6 +84,13 @@ class StrataQueryTest < Minitest::Test
     assert_equal 3, limited.query("register(id:)").count
   end
 
+  def test_a_query_text_that_is_not_a_string_raises_value_error
+    [5, nil, BasicObject.new].each do |text|
+      error = assert_raises(Strata::ValueError) { model.query(text) }
+      assert text.equal?(error.value)
+    end
+  end
+
   def test_limits_is_a_keyword_like_any_other
     error = assert_raises(Strata::ProgramError) { model.query("register(id:)", limits: 1000) }
     assert_equal "(query):1:1: keyword limits names no variable of the query", error.message

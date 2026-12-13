@@ -174,6 +174,17 @@ of one line, always printable ASCII. A `Strata::Violation` has `label`,
 An edit that changes nothing, such as adding a row that is already stated,
 or removes a row a rules source states, raises `Strata::RowError`, so a test cannot pass by selecting the wrong row.
 
+`with` also reads the rows to add from facts text, read as a facts source is,
+so a finding of an added row points at the line that states it:
+
+```ruby
+hired = db.with(text: <<~FACTS, name: "cases/new_hire")
+  person(id: :zed, team: :core, age: 90).
+FACTS
+hired.check.findings => [Strata::Misfit[column: :age] => misfit]
+misfit.location.to_s     # => "cases/new_hire:1:1"
+```
+
 ```ruby
 puts broken.check
 ```

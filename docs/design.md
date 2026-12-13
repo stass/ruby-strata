@@ -284,7 +284,12 @@ the fact grammar alone and may state rows of any relation (R23), adding
 to what the rules sources state and derive; only a rules source
 declares, derives and forbids. What the rules sources state stays: no
 edit removes it (R57), so their facts hold in every database of the
-program. A facts row restating one is a `Restated` finding (R22), and a
+program. An edit may read the rows it adds from facts text, which is
+read and checked against the declarations by the code that reads a
+facts source, so it accepts the facts one accepts and raises the errors
+one raises; as an edit it then refuses a row already stated or stated
+twice with `RowError` (R55, R64), where a facts source reports
+`Restated`. A facts row restating one is a `Restated` finding (R22), and a
 domain value nothing expects shows in whatever is total over the domain
 (R17). The reasons are in
 [design-parents-and-symbols.md](design-parents-and-symbols.md) section 6.
@@ -509,6 +514,7 @@ larger limits gives the statistics of the whole check.
 
 ```ruby
 db.with(row, ...)        # a database that also states these rows
+db.with(text: facts, name: "two_owners")  # ... the rows facts text states
 db.without(row, ...)     # a database that does not state them
 db.replace(old, new)     # without(old).with(new)
 ```
@@ -529,11 +535,30 @@ class's `with` builds through `new`), and the edit checks every value
 again, so a database holds only values R56 passed whatever built the
 row. A call's rows are taken in
 order, and each must change something: `with(r, r)` and `without(r, r)`
-are refused, and so is an edit given no row. A row an edit adds is
-located at the file and line of the call, column 0 (R51), and the edit
-counts as one more source after every source and every earlier edit, so
-its rows order after them (R22, R52). `replace` is one edit: its new row
-is located at the `replace` call.
+are refused, and so is an edit given no row. A row an edit adds as a
+Ruby object is located at the file and line of the call, column 0
+(R51), and an edit by rows counts as one more source after every source
+and every earlier edit, so its rows order after them (R22, R52).
+`replace` is one edit: its new row is located at the `replace` call. An
+edit from text, below, takes one source position for each text and
+locates its rows at their facts.
+
+`with(text:, name:)` reads the rows to add from facts text instead
+(R64), by the function that reads a database's facts sources, so it
+accepts blocks and raises what a facts source of the same text raises,
+at the same location. Each row is located at its fact, `name:line:column`
+with `(text)` when no name is given, and each text takes a source
+position of its own after every source and every earlier edit, so a text
+edit of a database no edit has made reports exactly as the database
+built with the text as its last facts source. Its `RowError`s are
+located at the fact at fault; a text that states no row is refused by
+name. One call takes rows or text, not both, and `name:` only with
+`text:` (`ValueError`); `without` and `replace` take rows only, since a
+removed row has no finding to locate. `name:` labels locations and is
+never opened, and `Database#sources` does not list an edit's texts.
+The reasons are in
+[design-join-and-named-edits.md](design-join-and-named-edits.md)
+section 2.
 
 The shared rules-test harness is one helper,
 
@@ -632,8 +657,8 @@ failure; `find` returns `nil` for "absent", and says so in its name.
 | `SourceError` | a file cannot be read, is larger than the source limit, or is not UTF-8 | the path |
 | `ParseError` | a source or a query is not in the grammar | location |
 | `ProgramError` | a program, query or read is ill-formed: an unknown relation or column, a relation declared twice, a type clash (a query keyword or a pattern value of another base type than its variable or column included), an unsafe or once-used variable, a constant outside its column's interval or a closed domain's known values, recursion through `not` or an aggregate, a statement in `statements:` that is not a statement node or prints to text of another meaning (5.7) | location |
-| `ValueError` | a Ruby value is not a Datalog value, a row lacks a column or names one its relation lacks, an edit is given anything but a row of its program, or `Strata.dump` anything but a row; a limit is not a positive `Integer`; a source `name:` is not a `String` or a list of `String`s as long as the texts | the value, or the column's name |
-| `RowError` | `fetch` finds none or several rows, or `find` several; a database is read for a relation a rule derives; an edit changes nothing or removes a row a rules source states | the relation and pattern |
+| `ValueError` | a Ruby value is not a Datalog value, a row lacks a column or names one its relation lacks, an edit is given anything but a row of its program, or `Strata.dump` anything but a row; a limit is not a positive `Integer`; a source `text:` is not a `String` or a list of `String`s, a query text not a `String`, or a `name:` not a `String` or a list of `String`s as long as the texts; `with` is given rows and `text:`, `name:` without `text:`, or another keyword (R64) | the value, or the column's name |
+| `RowError` | `fetch` finds none or several rows, or `find` several; a database is read for a relation a rule derives; an edit changes nothing or removes a row a rules source states | the relation and pattern; for a fact of an edit from text, its location (R64) |
 | `Rejected` | `check!` on a database with findings | the findings |
 | `LimitError` | a check or a query crosses a limit (section 7.4) | the limit and where |
 

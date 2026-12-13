@@ -30,6 +30,13 @@ module Strata
   # way across a line feed, the scanner only moves forward, and
   # start_token marks a literal's start before integer or string reads
   # it.
+  #
+  # FactReader.rows is the one way from facts sources to rows: this
+  # reader, else Parser, then Facts. A database's facts sources and the
+  # texts of an edit from text (R64) both go through it, so the two
+  # accept, refuse and locate exactly alike. It lives here rather than in
+  # Database because a database reads with it from its instances, which
+  # a private class method of Database cannot serve.
   class FactReader < Lexer
     COLUMN = /(#{NAME}):/
     OPEN_PAREN = "(".ord
@@ -40,6 +47,15 @@ module Strata
     DOT = ".".ord
     MINUS = "-".ord
     COLON_BYTE = ":".ord
+
+    # The rows facts sources state, in statement order, each a Stated
+    # located at its fact (R2, R19, R21, R23, R51): the one way facts text
+    # becomes rows, for the sources a database is built from and for the
+    # texts of an edit (R64). The reader reads the sources, or Parser does
+    # when the reader gives up, and raises the error the language asks
+    # for; Facts then checks every fact against the declarations.
+    def self.rows(sources, relations:) =
+      Facts.new(relations).call(read(sources) || Facts.of(Parser.parse(sources, role: :facts)))
 
     # The Statings of the sources in order, or nil if one of them holds
     # anything but plain facts and blocks.

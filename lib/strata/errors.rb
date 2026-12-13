@@ -47,9 +47,11 @@ module Strata
   # A Ruby value the interface cannot take: not a Strata value (R56, R58),
   # a row's column missing or unknown (R56), anything but a row of its
   # program given to an edit (docs/design.md section 5.6), a limit
-  # that is not a positive Integer (R60), or a source name that is not a
-  # String or a list of Strings as long as the texts (R51). value is that value, or the
-  # column's name.
+  # that is not a positive Integer (R60), a source text that is not a
+  # String or a list of Strings, or a source name that is not a String or
+  # a list of Strings as long as the texts (R51), or with given rows and
+  # text, a name without text or another keyword (R64). value is that
+  # value, or the column's name.
   class ValueError < Error
     attr_reader :value
 
@@ -62,14 +64,16 @@ module Strata
   # A read finding no row or several where it wants one (docs/design.md
   # section 5.3), or an edit that changes nothing or removes a row a
   # rules source states (R55, R57). relation is the relation's name and
-  # pattern the column values the read or edit gave.
+  # pattern the column values the read or edit gave. Only an edit from
+  # text locates its RowError (R51, R64): at the fact at fault, or by the
+  # name alone of a text that states no row.
   class RowError < Error
     attr_reader :relation, :pattern
 
-    def initialize(text, relation:, pattern: {})
+    def initialize(text, relation:, pattern: {}, at: nil, file: at&.file)
       @relation = relation
       @pattern = pattern
-      super(text)
+      super(text, at:, file:)
     end
   end
   # A parsing (R8, R59) or evaluation (R60) limit crossed.

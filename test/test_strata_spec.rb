@@ -47,11 +47,20 @@ module StrataSpecShape
 
   def edit(step)
     case step
+    in [:with, *rows, Hash => keywords] then rows.flat_map { row(_1) } + text_keywords(keywords)
     in [:with | :without, *rows] unless rows.empty? then rows.flat_map { row(_1) }
     in [:replace, old, new] then row(old) + row(new)
     else ["bad edit #{step.inspect[0, 60]}"]
     end
   end
+
+  # The keywords of an edit from text: text: and name:, each a String or
+  # a list of Strings, at least one of them given.
+  def text_keywords(keywords) = [
+    *problem(!keywords.empty? && (keywords.keys - %i[text name]).empty?, "edit keywords are not text: and name:"),
+    *problem(keywords.values.all? { _1.is_a?(String) || (_1.is_a?(Array) && _1.all?(String)) },
+             "edit text: or name: is not a String or a list of Strings")
+  ]
 
   def row(value)
     case value
@@ -194,9 +203,7 @@ module StrataSpecRun
     program = Strata.program(text: kase.rules)
     database = Strata.database(program, text: kase.facts)
     stage = :edit
-    database = kase.edits.reduce(database) do |db, (operation, *rows)|
-      db.public_send(operation, *rows.map { |relation, columns| program[relation].row.new(**columns) })
-    end
+    database = kase.edits.reduce(database) { |db, step| apply(program, db, step) }
     stage = :check
     limits = Strata::Limits.new(**kase.limits)
     return rows_problem(database.check!(limits:), expect[:rows]) if expect.key?(:rows)
@@ -219,6 +226,13 @@ module StrataSpecRun
     return "raised #{e.class} at #{stage}: #{e.message}" unless expected && expect[:stage] == stage
 
     error_problem(e, expected, expect[:at])
+  end
+
+  # One edit of a case: its rows built by their row classes, and the
+  # keywords of an edit from text, if any, passed as keywords.
+  def apply(program, db, (operation, *args))
+    rows, keywords = args.last.is_a?(Hash) ? [args[0...-1], args.last] : [args, {}]
+    db.public_send(operation, *rows.map { |relation, columns| program[relation].row.new(**columns) }, **keywords)
   end
 
   def rows_problem(model, expected)
@@ -333,6 +347,10 @@ class TestStrataSpec < Minitest::Test
       { expect: { error: :ProgramError, stage: :program }, facts: ["r(x: 1).\n"] },
       { expect: { rows: {} }, query: { text: "a()", bindings: {} } },
       { expect: { rows: {} }, edits: [[:with]] },
+      { expect: { rows: {} }, edits: [[:with, {}]] },
+      { expect: { rows: {} }, edits: [[:with, { text: 1 }]] },
+      { expect: { rows: {} }, edits: [[:with, { file: "r.facts" }]] },
+      { expect: { rows: {} }, edits: [[:without, { text: "r(x: 1).\n" }]] },
       { expect: { rows: {} }, limits: { rows: 0 } },
       { expect: [] }
     ].each do |fields|

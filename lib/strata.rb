@@ -35,7 +35,8 @@ module Strata
   # text, then the program is checked.
   def program(files: [], text: [], name: Source::TEXT_NAME, statements: [])
     statements = Array(statements)
-    read = [*files.map { Source.from_file(_1) }, *Source.from_texts(text, name:)]
+    texts = Source.from_texts(text, name:)
+    read = [*files.map { Source.from_file(_1) }, *texts]
     sources = Source.numbered([*read, *Statements.source(statements)])
     Program.build(Statements.parse(sources, statements), sources: sources.map(&:name))
   end

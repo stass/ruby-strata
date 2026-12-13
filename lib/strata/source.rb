@@ -18,8 +18,12 @@ module Strata
 
     def initialize(name:, text:, order: 0) = super
 
+    # A text or name that is not a String raises ValueError. Caller values
+    # are tested with Module#===, which every object answers, BasicObject
+    # included, and are never interpolated into the message.
     def self.from_text(text, name: TEXT_NAME)
-      raise ValueError.new("a name is a String, not #{name.inspect}", value: name) unless name.is_a?(String)
+      raise ValueError.new("a text is a String", value: text) unless String === text
+      raise ValueError.new("a name is a String", value: name) unless String === name
 
       name = -name
       new(name:, text: checked(text.b, name))
@@ -27,10 +31,10 @@ module Strata
 
     # The Sources of the texts given as one String or a list of them. A
     # String name names every one of them; a list of Strings names them in
-    # order and must be as long as the list of texts. Anything else
-    # raises ValueError.
+    # order and must be as long as the list of texts. Any other text or
+    # name raises ValueError, before any text is read.
     def self.from_texts(texts, name: TEXT_NAME)
-      texts = Array(texts)
+      texts = texts_of(texts)
       names = names_for(texts.size, name)
       texts.zip(names).map { |text, text_name| from_text(text, name: text_name) }
     end
@@ -59,10 +63,20 @@ module Strata
       text.freeze
     end
 
+    def self.texts_of(texts)
+      return [texts] if String === texts
+      raise ValueError.new("text: is a String or a list of Strings", value: texts) unless Array === texts
+
+      wrong = texts.find_index { !(String === _1) }
+      raise ValueError.new("a text is a String", value: texts[wrong]) if wrong
+
+      texts
+    end
+
     def self.names_for(count, name)
-      return Array.new(count, name) if name.is_a?(String)
-      unless name.is_a?(Array) && name.all?(String)
-        raise ValueError.new("name: is a String or a list of Strings, not #{name.inspect}", value: name)
+      return Array.new(count, name) if String === name
+      unless Array === name && name.all? { String === _1 }
+        raise ValueError.new("name: is a String or a list of Strings", value: name)
       end
       return name if name.size == count
 
@@ -80,6 +94,6 @@ module Strata
       Location.new(file: name, line: before.count("\n") + 1, column: before.length - line_start + 1)
     end
 
-    private_class_method :names_for, :plural, :checked, :first_invalid_byte, :locate
+    private_class_method :texts_of, :names_for, :plural, :checked, :first_invalid_byte, :locate
   end
 end

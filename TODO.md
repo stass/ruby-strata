@@ -37,17 +37,16 @@ sections 12, 13 and 14 are sections 10, 11 and 12 here.
   narrow the check for, each constant they refuse.
   Component: `lib/strata/checker.rb`.
 
-* [High] **Follow-ups from a second user's converted tables.** Two
-  packages, each designed and none built. `db.with(text:, name:)`
-  reads an edit's rows from facts text and locates them there, and
-  `join(w, sep) { ... }` folds text in R11 order
-  ([docs/design-join-and-named-edits.md](docs/design-join-and-named-edits.md)).
-  Experiment E3 of
+* [High] **Follow-ups from a second user's converted tables.** One
+  package, designed and not built: `join(w, sep) { ... }` folds text in
+  R11 order
+  ([docs/design-join-and-named-edits.md](docs/design-join-and-named-edits.md)
+  section 3). Experiment E3 of
   [docs/design-parents-and-symbols.md](docs/design-parents-and-symbols.md)
   section 2.2, building the second user's programs under the parent-key
   rule, has not run; each refusal it finds is closed in the parent's
   declaration as the message advises: `one per ...` in place of an
   existing `some per ...` over those columns, else `lone per ...`.
-  Component: `lib/strata/database.rb`, `lib/strata/errors.rb`;
+  Component:
   `lib/strata/parser.rb`, `lib/strata/syntax.rb`,
   `lib/strata/checker.rb`, `lib/strata/plan.rb`.

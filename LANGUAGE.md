@@ -669,12 +669,19 @@ and `Missing`, the `relation` keyword of the declaration; for
 keyword; for `Failure`, the head of the failing rule or the `forbid`
 keyword. A statement's location is its relation name for a fact, an
 inner fact and a rule head, the keyword for a declaration and a
-constraint. A row added by an edit is located at the file and line of
-the Ruby call that added it, column 0; a source given as text, not as a
-file, has the file name `(text)` or the `name:` given with it (a String
+constraint. A row an edit adds as a Ruby object is located at the file
+and line of the Ruby call that added it, column 0; a row an edit reads
+from text is located at its fact, as a facts source's is (R64). A
+`RowError` for a fact of an edit from text carries that fact's
+location; every other `RowError` carries none. A source given as text,
+not as a file, and a text of an edit, has the file name `(text)` or the
+`name:` given with it (a String
 for every text given, or a list of Strings, one for each text; any other
 `name:`, or a list of another length, raises `ValueError`; `name:` names
-texts only, never files; a query is always `(query)`), and statements
+texts only, never files; a query is always `(query)`). A `text:` that is
+not a String or a list of Strings raises `ValueError`, whose `value` is
+the first value that is not a String, before any source is read, files
+included; so does a query text that is not a String (R58). Statements
 given as Syntax nodes (`statements:`) are located in the text they print to, one source named
 `(statements)` after every other. A `ParseError` carries the location of
 the first token that does not fit, a `ProgramError` that of the
@@ -684,8 +691,11 @@ printable (R53).
 
 **R52. Finding order.** `findings` is sorted by location (source in the
 statement order of R22, then line, then column; rows added by edits come
-after every source, edit by edit in the order made, and the rows of one
-edit share its location), then by kind in the order
+after every source, edit by edit in the order made, and the rows one
+edit adds as Ruby objects share its location; each text of an edit from
+text (R64) orders as a source of its own, after every source and every
+earlier edit and in the order given, its rows by line and column as a
+source's are), then by kind in the order
 `Violation`, `Misfit`, `Dangling`, `Duplicate`, `Missing`, `Restated`,
 `Failure`, then: violations by their bindings' values in variable order;
 `Misfit` by row (R11), then by the column's position in the
@@ -718,7 +728,8 @@ as it was; its check equals that of a database stating the same rows
 from the start, apart from the locations of the edited rows. An edit that changes nothing raises `RowError`: `with` of
 a row already stated or given twice in the call, `without` of a row not
 stated or given twice in the call, `with` or `without` given no row,
-and `replace` with `old` equal to `new`.
+and `replace` with `old` equal to `new`. `with` takes rows or facts text
+(R64).
 
 **R56. Values from Ruby.** A row built in Ruby must hold, in every
 column, a Strata value: an `Integer` with magnitude below 2^64, a
@@ -904,17 +915,45 @@ clause:
 (text):3:1: a parent needs a lone or one clause over its first 2 columns, so that a row nests under one of its rows: lone per (record, column): parent field: in field(record, column)
 ```
 
+## 18. Edits from text
+
+**R64. Edits from text.** `db.with(text: t, name: n)` is a database
+that also states the rows the facts text t states, read as a facts
+source is read (R2, R19, R21, R23). Each row is located at its fact, at
+`n:line:column` (R51); n names the text as `name:` names a text given
+to a database, and is `(text)` when not given. `text:` is one String
+or a list of Strings and `name:` one String or a list as long, as for a
+database (R51); the texts are read in the order given. It is an edit
+like any other (R55, R57): the receiver is unchanged, the rows count as
+statements after every source and every earlier edit (R22), and an
+edit that changes nothing raises `RowError`, which here is a text that
+states no row, a fact stating a row the database already states, and a
+row the texts state twice. `with` takes rows or text, never both in one
+call: rows together with `text:`, and `name:` without `text:`, raise
+`ValueError`, as does any other keyword. A keyword given as `nil` counts
+as not given. `without` and `replace` take rows only.
+
+The arguments are checked first; then the texts raise what a facts
+source of the same texts raises, at the same location, in R46's stages
+(`SourceError`, then `ParseError` or the `LimitError` of R8, then
+`ProgramError`); then the edit raises its `RowError`. A `RowError` of a
+fact is located at that fact, for a row stated twice at the second
+fact; one of a text that states no row names the text and has no line.
+A row's values need no check of R56: a constant of the fact grammar is
+a Strata value, and a value of the wrong base type for its column, or
+outside its interval, becomes a finding located at the fact (R20).
+
 ## Errors
 
 | Error | Raised by | Rules |
 |---|---|---|
-| `SourceError` | building a program, database or query: a source not UTF-8, holding NUL, or too long | R1, R58 |
-| `ParseError` | building a program, database or query: text outside the grammar | R2 to R9, R19, R21, R25, R32, R41, R46 |
-| `ProgramError` | building a program, database or query: an ill-formed program | R12 to R15, R19, R21, R24 to R30, R38, R42, R45, R46, R47, R58, R62, R63 |
-| `ValueError` | building a row, binding a query keyword or printing a statement's constant: not a Strata value; `Strata.dump` given anything but a row; a source `name:` that is not a String or a list of Strings as long as the texts | R51, R56, R58, R61 |
-| `RowError` | an edit that changes nothing or removes a row a rules source states; `fetch` finding no row or several | R55, R57 |
+| `SourceError` | building a program, database or query, or an edit from text: a source not UTF-8, holding NUL, or too long | R1, R58, R64 |
+| `ParseError` | building a program, database or query, or an edit from text: text outside the grammar | R2 to R9, R19, R21, R25, R32, R41, R46, R64 |
+| `ProgramError` | building a program, database or query, or an edit from text: an ill-formed program or fact | R12 to R15, R19, R21, R24 to R30, R38, R42, R45, R46, R47, R58, R62, R63, R64 |
+| `ValueError` | building a row, binding a query keyword or printing a statement's constant: not a Strata value; `Strata.dump` given anything but a row; a source `text:` that is not a String or a list of Strings, a query text that is not a String, or a `name:` that is not a String or a list of Strings as long as the texts; `with` given rows and `text:`, `name:` without `text:`, or another keyword | R51, R56, R58, R61, R64 |
+| `RowError` | an edit that changes nothing or removes a row a rules source states; `fetch` finding no row or several | R55, R57, R64 |
 | `Rejected` | `check!` on a database with findings | R54 |
-| `LimitError` | building (R8, R59), checking or querying (R60) past a limit | R8, R59, R60 |
+| `LimitError` | building or an edit from text (R8, R59), checking or querying (R60) past a limit | R8, R59, R60, R64 |
 
 All descend from `Strata::Error`. Building stops at the first error, and
 R46 says which one that is when there are several.
@@ -1040,8 +1079,8 @@ so the owner can check each one.
     stated lower bounds. `shl` checks its count before shifting (R35).
 23. A query's failing bindings give no answer rather than raising (R58);
     a query has no report to put a `Failure` in.
-24. A row added by an edit is located at its Ruby call's file and line,
-    column 0, a source given as text is named `(text)`, or
+24. A row an edit adds as a Ruby object is located at its Ruby call's
+    file and line, column 0, one it reads from text at its fact (R64), a source given as text is named `(text)`, or
     by its `name:` when one is given, and statements given as nodes
     `(statements)` (R51).
 25. A declaration holds at most 256 columns (R59). A row class is
@@ -1120,3 +1159,15 @@ so the owner can check each one.
     A parent that is the column's domain itself is one reference, so a
     row missing from it gives one `Dangling`, not two equal ones
     (docs/design-parents-and-symbols.md sections 2 and 2.4).
+35. `with` reads rows from facts text as well as taking them as Ruby
+    objects (R64), so a negative test can keep its rows as facts and
+    have their findings located at the lines that state them. A text
+    edit is read and checked against the declarations by the code that
+    reads a facts source, so it accepts the facts one accepts and raises
+    the errors one raises; then, as an edit, it refuses with `RowError`
+    a row already stated or stated twice, which a facts source would
+    report as `Restated` (R22, R55). One call takes rows or text, not
+    both, since the two would share one source position while lying in
+    two files; `without` and `replace` take rows only, since a removed
+    row has no finding to locate (docs/design-join-and-named-edits.md
+    section 2).

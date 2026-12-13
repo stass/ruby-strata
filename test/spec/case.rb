@@ -16,6 +16,11 @@
 #            when the error is expected at :program, which reads none
 #   edits:   applied in order to the database before checking:
 #              [:with, row, ...], [:without, row, ...], [:replace, old, new]
+#            and an edit from text (R64), its keywords in a last Hash:
+#              [:with, { text: String or [String, ...],
+#                        name: String or [String, ...] }]
+#            name: optional; a case expecting the ValueError of R64 may
+#            give rows before the Hash, or name: without text:
 #   query:   { text: String, bindings: Hash } run on the model, or nil
 #   limits:  { rows: Integer, steps: Integer } given to the check
 #   expect:  exactly one outcome, with its optional extras:

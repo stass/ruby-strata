@@ -20,6 +20,18 @@ require "minitest/autorun"
 require_relative "../lib/strata"
 require_relative "program_generator"
 
+# A test-only database that locates every row an edit adds at a Ruby
+# line, column 0, rows read from text included, as rows given as objects
+# are (R51): the seeded failure of the text-edit property.
+class StrataCallLocatedTextDatabase < Strata::Database
+  private
+
+  def edit(remove: [], add: [], positions: 1)
+    at = Strata::Location.new(file: __FILE__, line: __LINE__, column: 0, source: edit_source)
+    super(remove:, add: add.map { _1.with(at:) }, positions:)
+  end
+end
+
 # A test-only database whose without removes only the first statement of
 # each row it is given.
 class StrataFirstStatementDatabase < Strata::Database
@@ -158,6 +170,122 @@ class StrataEditTest < Minitest::Test
     database.with(r(12)).check.findings => [finding]
     assert_equal [__FILE__, line, 0], [finding.location.file, finding.location.line, finding.location.column]
     assert finding.to_s.start_with?("#{__FILE__}:#{line}:0: ")
+  end
+
+  # R64: an edit from text states the rows of its text, each located at
+  # its fact in the text's name, (text) when none is given; the receiver
+  # and its sources are unchanged.
+  def test_an_edit_from_text_locates_its_rows_at_their_facts_in_the_name_given
+    db = database
+    edited = db.with(text: "\n  r(x: 12).\n", name: "cases/added.facts")
+    edited.check.findings => [finding]
+    assert_equal ["cases/added.facts", 2, 3, 2], finding.location.to_h.values_at(:file, :line, :column, :source)
+    assert finding.to_s.start_with?("cases/added.facts:2:3: ")
+    assert_equal [1], db.rows(:r).map(&:x)
+    assert_equal [*program.sources, "(text)"], db.sources
+    assert_equal db.sources, edited.sources
+  end
+
+  def test_an_edit_from_text_without_a_name_is_named_text
+    database.with(text: "r(x: 12).\n").check.findings => [finding]
+    assert_equal ["(text)", 1, 1], finding.location.to_h.values_at(:file, :line, :column)
+  end
+
+  def test_an_edit_from_text_keeps_the_bytes_of_its_name
+    name = "caf\xC3\xA9\x1B.facts".b
+    database.with(text: "r(x: 12).\n", name:).check.findings => [finding]
+    assert_equal name, finding.location.file
+    assert finding.to_s.start_with?("caf\\xC3\\xA9\\x1B.facts:1:1: ")
+  end
+
+  def test_each_text_of_an_edit_and_each_later_edit_takes_its_own_source_position
+    edited = database.with(text: ["r(x: 12).\n", "r(x: 13).\n"]).with(r(14))
+    assert_equal [2, 3, 4], edited.check.findings.map { _1.location.source }
+  end
+
+  def test_a_row_error_of_an_edit_from_text_is_located_at_the_fact
+    error = assert_raises(Strata::RowError) { database.with(text: "r(x: 2).\n r(x: 1).\n", name: "two") }
+    assert_equal ["two", 2, 2], error.location.to_h.values_at(:file, :line, :column)
+    assert_equal :r, error.relation
+    assert_equal({ x: 1 }, error.pattern)
+    assert error.message.start_with?("two:2:2: an edit adding a row already stated changes nothing")
+  end
+
+  def test_a_text_stating_no_row_is_refused_by_name_with_no_line
+    error = assert_raises(Strata::RowError) { database.with(text: ["r(x: 2).\n", "# nothing\n"], name: %w[a b]) }
+    assert_nil error.location
+    assert_equal "b", error.file
+    assert_equal "b: text 2 of 2 stating no row changes nothing", error.message
+  end
+
+  def test_a_row_error_of_rows_given_as_objects_has_no_location
+    error = assert_raises(Strata::RowError) { database.with(r(1)) }
+    assert_nil error.location
+    assert_nil error.file
+  end
+
+  def test_with_takes_nil_as_a_keyword_not_given
+    assert_equal [1, 2], database.with(r(2), text: nil, name: nil).rows(:r).map(&:x)
+  end
+
+  def test_with_refuses_a_text_or_name_of_the_wrong_kind_before_reading_any_text
+    db = database
+    [[5, 5], [false, false], [[nil], nil], [{ a: 1 }, { a: 1 }], [["\0", 1], 1]].each do |text, value|
+      error = assert_raises(Strata::ValueError) { db.with(text:, name: "x") }
+      assert value == error.value, text.inspect
+      error = assert_raises(Strata::ValueError) { program.database(text:) }
+      assert value == error.value, text.inspect
+    end
+    error = assert_raises(Strata::ValueError) { db.with(text: "r(x: 2).\n", name: false) }
+    assert_equal false, error.value
+  end
+
+  def test_with_refuses_an_unknown_keyword_as_a_value_error
+    error = assert_raises(Strata::ValueError) { database.with(x: nil) }
+    assert_equal :x, error.value
+    wide = "x".encode(Encoding::UTF_16LE).to_sym
+    error = assert_raises(Strata::ValueError) { database.with(**{ wide => 2 }) }
+    assert_equal wide, error.value
+    assert error.message.ascii_only?
+  end
+
+  def test_a_text_or_name_that_is_a_basic_object_raises_value_error
+    object = BasicObject.new
+    [{ text: object }, { text: [object] }, { text: "r(x: 2).\n", name: object }].each do |keywords|
+      error = assert_raises(Strata::ValueError) { database.with(**keywords) }
+      assert object.equal?(error.value)
+    end
+  end
+
+  def test_texts_are_checked_before_any_file_is_read
+    error = assert_raises(Strata::ValueError) { Strata.program(files: ["missing.rules"], text: [0]) }
+    assert_equal 0, error.value
+    error = assert_raises(Strata::ValueError) { program.database(files: ["missing.facts"], text: [0]) }
+    assert_equal 0, error.value
+  end
+
+  def test_a_text_stating_no_row_among_texts_of_one_name_is_named_by_its_place
+    error = assert_raises(Strata::RowError) { database.with(text: ["r(x: 2).\n", "\n"], name: "t") }
+    assert_equal "t: text 2 of 2 stating no row changes nothing", error.message
+  end
+
+  def test_with_refuses_rows_with_text_and_a_name_without_text
+    db = database
+    both = assert_raises(Strata::ValueError) { db.with(r(2), text: "r(x: 3).\n") }
+    assert_equal "with takes rows or text:, not both", both.message
+    assert_equal [r(2)], both.value
+    named = assert_raises(Strata::ValueError) { db.with(r(2), name: "n") }
+    assert_equal "with takes name: only with text:", named.message
+    assert_equal "n", named.value
+    assert_raises(Strata::ValueError) { db.with(text: ["r(x: 3).\n"], name: %w[a b]) }
+  end
+
+  def test_an_edit_from_text_raises_what_a_facts_source_of_the_text_raises
+    ["r(x: 1).\nr(x 2).\n", "s(x: 1).\n", "r(x: 1) if d(x: 1).\n", "r(x: \"\xFF\").\n".b].each do |text|
+      built = assert_raises(Strata::Error) { program.database(text: ["r(x: 1).\n", text], name: %w[base t]) }
+      edited = assert_raises(Strata::Error) { database.with(text:, name: "t") }
+      assert_equal [built.class, built.message], [edited.class, edited.message], text.inspect
+    end
   end
 
   def test_a_replacing_row_is_located_at_the_replace_call
@@ -448,6 +576,36 @@ class StrataEditTest < Minitest::Test
     end
   end
 
+  # A scenario of the text-edit property: a generated program, its facts
+  # as one text, and one more text of up to four rows no source states.
+  # Their b runs from 0 to 6 and e1's b is 0..4, so some rows of e1
+  # misfit and their findings' order and locations are compared.
+  def text_edit_scenario(seed)
+    random = Random.new(seed)
+    facts, rules = StrataProgramGenerator.new(seed).call.partition { fact?(_1) }
+    added = Array.new(40) { [BASES.sample(random:), random.rand(7), random.rand(7)] }.uniq - facts.map { row_of(_1) }
+    { rules: narrowed(rules), facts: facts.map(&:text).join("\n"),
+      added: added.take(1 + random.rand(4)).map { |relation, a, b| "#{relation}(a: #{a}, b: #{b})." }.join("\n") }
+  end
+
+  # The fixed scenario the seeded failure shows in: two misfitting rows
+  # whose order as rows is the reverse of their text order.
+  FIXED_TEXT_EDIT = { rules: FIXED_RULES, facts: "e1(a: 0, b: 0).", added: "e1(a: 2, b: 5).\ne1(a: 1, b: 6)." }.freeze
+
+  # The indexes of the scenarios whose database edited by text, of the
+  # class given, reports otherwise than the one built from every text.
+  # The base database is checked before the edit, so the edited one
+  # reuses what its rows do not reach (design section 6.2).
+  def text_edit_disagreeing(kind)
+    [*Array.new(SCENARIOS) { text_edit_scenario(SEED + _1) }, FIXED_TEXT_EDIT].each_with_index.filter_map do |kase, index|
+      program = Strata.program(text: kase[:rules])
+      base = kind.build(program, text: kase[:facts], name: "base.facts").tap(&:check)
+      edited = base.with(text: kase[:added], name: "added.facts")
+      built = program.database(text: [kase[:facts], kase[:added]], name: %w[base.facts added.facts])
+      index unless [edited, built].map { _1.check.then { |report| [report.findings, report.skipped] } }.uniq.one?
+    end
+  end
+
   def scenarios = [*Array.new(SCENARIOS) { scenario(SEED + _1) }, *FIXED]
   def stating_scenarios = [*Array.new(SCENARIOS) { stating_scenario(SEED + _1) }, *FIXED_STATING]
 
@@ -581,6 +739,17 @@ class StrataEditTest < Minitest::Test
 
   def test_a_stale_derivation_after_an_edit_is_caught
     refute_empty disagreeing(StrataStaleDerivedDatabase), "seed #{SEED}"
+  end
+
+  # R64 and R55 without its exception for locations: a database built
+  # from facts texts, edited by one more text of new rows, reports as one
+  # built from all the texts, locations and source positions included.
+  def test_an_edit_from_text_reports_as_the_same_text_given_as_the_last_source
+    assert_empty text_edit_disagreeing(Strata::Database), "seed #{SEED}"
+  end
+
+  def test_an_edit_from_text_located_at_the_call_is_caught
+    refute_empty text_edit_disagreeing(StrataCallLocatedTextDatabase), "seed #{SEED}"
   end
 
   def test_edits_sharing_one_source_position_are_caught
