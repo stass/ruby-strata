@@ -9,9 +9,10 @@
 #
 # Column a of a relation may be typed by a relation below it, a domain
 # (R13), and a relation below it may be its parent over a or over a and b
-# (R63). Besides a parent clause a declaration may carry one clause of R15
-# to R18: lone per a, some, or, over a reference's columns, some per a,
-# one per a or some per (a, b); so a two-column parent can give
+# (R63); a parent over a alone declares lone per a or one per a, the key
+# R63 requires. Besides a parent clause a declaration may carry one clause
+# of R15 to R18: lone per a, some, or, over a reference's columns, some
+# per a, one per a or some per (a, b); so a two-column parent can give
 # "some per (a, b), in p0(a, b)". Rules may divide
 # by a difference that can be zero (R39), sometimes guarded (R40), in a
 # comparison, in a head or inside aggregate braces. So checks give
@@ -44,43 +45,78 @@ class StrataProgramGenerator
 
   # The program's statements, its rules with their body literals as a
   # list, so a test can shuffle both.
-  def call = [*declarations, *facts, *[*LOWER, *UPPER].flat_map { rules(_1) }, *constraints]
+  def call
+    shapes = DOMAINS.to_h { |name, below| [name, shape(below)] }
+    clauses = clauses(shapes)
+    [*declarations(shapes, clauses), *facts(clauses), *[*LOWER, *UPPER].flat_map { rules(_1) }, *constraints]
+  end
 
   private
 
   def pick(list) = list[@random.rand(list.size)]
   def chance(p) = @random.rand < p
 
+  # A relation's column a type and parent, chosen for every relation
+  # before any clause is, since a parent over column a alone must declare
+  # a key over a (R63).
+  Shape = Data.define(:type, :parent, :parent_columns)
+
   # A parent, like a domain, is a relation below, over column a or over a
   # and b (R63).
-  def declarations =
-    DOMAINS.map do |name, below|
-      type = below.any? && chance(0.3) ? pick(below) : :integer
-      parent = below.any? && chance(0.2) ? pick(below) : nil
-      parent_columns = parent ? pick([%w[a], %w[a b]]) : []
-      written = [key_clause(name, type, parent_columns), (parent && "in #{parent}(#{parent_columns.join(', ')})")]
-      Statement.new(text: "relation #{name}(a: #{type}, b: integer)#{written.compact.map { " #{_1}" }.join(',')}.",
+  def declarations(shapes, clauses) =
+    shapes.map do |name, shape|
+      written = [clauses[name], (shape.parent && "in #{shape.parent}(#{shape.parent_columns.join(', ')})")]
+      Statement.new(text: "relation #{name}(a: #{shape.type}, b: integer)#{written.compact.map { " #{_1}" }.join(',')}.",
                     body: nil)
     end
+
+  # Each relation's clause of R15 to R18, or nil. e0 is a parent over both
+  # columns only, so it never needs a key; any other parent over a alone
+  # declares lone per a or one per a.
+  def clauses(shapes)
+    keyed = shapes.each_value.filter_map { _1.parent if _1.parent_columns == %w[a] }
+    shapes.to_h { |name, shape| [name, keyed.include?(name) ? parent_key(shape) : key_clause(name, shape)] }
+  end
+
+  def shape(below)
+    type = below.any? && chance(0.3) ? pick(below) : :integer
+    parent = below.any? && chance(0.2) ? pick(below) : nil
+    columns = case parent
+              in nil then []
+              in :e0 then %w[a b]
+              else pick([%w[a], %w[a b]])
+              end
+    Shape.new(type:, parent:, parent_columns: columns)
+  end
 
   # A clause of R15 to R18 for a declaration, or nil, sometimes. e0 takes
   # none: a finding on it would skip nearly every node. A key of some or
   # one names the columns of a reference (R15): a when column a has a
   # domain or the parent is over a, (a, b) when the parent is over both.
-  def key_clause(name, type, parent_columns)
+  def key_clause(name, shape)
     return nil if name == :e0 || !chance(0.12)
 
-    keys = [*("a" if type != :integer || parent_columns == %w[a]), *("(a, b)" if parent_columns == %w[a b])]
+    keys = reference_keys(shape)
     pick(["lone per a", "some", *keys.map { "some per #{_1}" }, *("one per a" if keys.include?("a"))])
   end
+
+  # The clause of a relation that is some relation's parent over column a.
+  def parent_key(shape) = pick(["lone per a", *("one per a" if reference_keys(shape).include?("a"))])
+
+  def reference_keys(shape) =
+    [*("a" if shape.type != :integer || shape.parent_columns == %w[a]),
+     *("(a, b)" if shape.parent_columns == %w[a b])]
 
   # Distinct rows of 0..4 by 0..4, one of them sometimes stated again: a
   # Restated row skips every node reading its relation (R50), so it is
   # kept rare. Each base relation states a row with a = 0, the first,
-  # which constant relies on.
-  def facts =
+  # which constant relies on. A base relation keyed lone or one per a
+  # keeps the first row of each a, so its key holds and its readers,
+  # children over a among them, are not all skipped.
+  def facts(clauses) =
     BASES.flat_map do |name|
       rows = [[0, @random.rand(5)], *PAIRS.sample(3 + @random.rand(8), random: @random)].uniq
+      rows = rows.uniq(&:first) if clauses[name]&.match?(/\A(lone|one) per a\z/)
       rows = [*rows, pick(rows)] if chance(0.1)
       rows.map { |a, b| Statement.new(text: "#{name}(a: #{a}, b: #{b}).", body: nil) }
     end

@@ -126,21 +126,27 @@ values however many rows hold each.
 
 The error is a `ProgramError` located at the declaration that holds the
 parent clause, as R63's other errors are, although the clause to add
-belongs in the parent's declaration; the message therefore names the
-parent, its columns and the clause, reason first and the offending
-clause last, so that a long clause cut by the message limit loses only
-its own tail:
+belongs in the parent's declaration. The message begins with the
+reason, before any name, then gives the clause to declare, the
+parent's name and the offending parent clause, so that a wide key or a
+long parent name cut by the message limit never loses the reason:
 
 ```
-(text):3:1: the parent field needs lone per (record, column), so that a row nests under one of its rows: in field(record, column)
+(text):3:1: a parent needs a lone or one clause over its first 2 columns, so that a row nests under one of its rows: lone per (record, column): parent field: in field(record, column)
 ```
 
+The clause to declare is `lone per` the parent's first k columns, or,
+when the parent already has a `some` clause over exactly those columns,
+which a `lone` beside it would repeat (R15), `one per` them in place of
+it: `one per (record, column) in place of some per (record, column)`.
 The columns in the message are the parent's own first k column names,
 which may differ from the child's.
 
 **Risk to existing declarations: provisional.** A program whose parent
 has more than k columns and no such clause is refused until the clause
-is added, one `lone per ...` in the parent's declaration. The second
+is added in the parent's declaration, as the message advises: `one per
+...` in place of an existing `some per ...` over those columns, else
+`lone per ...`. The second
 user reports that its loader already checks that every parent's matched
 columns are unique, so its tables hold the property and need only the
 clause where it is not yet written. Experiment E3: build the second
@@ -185,38 +191,66 @@ this section removes.
 R15 allows `some` and `one` with a key when the key's columns are
 exactly the columns of at least one of the relation's references, in
 any order. The key *ranges over* the combinations of values of its
-columns that every reference on the key's columns or on a subset of
-them admits:
+columns that the references admit in the key's columns, each by its
+leading columns within the key:
 
 * **The combinations** are the first values of the rows of one target:
   that of the first reference in the relation's list (domain columns in
   column order, then the parent; section 2.5) whose columns are exactly
   the key's.
-* **Every other reference whose columns are all among the key's**
-  filters them: a combination stays when its values in that
-  reference's columns, in that reference's order, are the first values
-  of some row of that reference's target.
+* **Every other reference** filters them by its *prefix*, the longest
+  run of its leading columns that lies among the key's: a combination
+  stays when its values in those columns, in that reference's order,
+  are the first values of some row of that reference's target. A
+  domain's prefix is its one column when the key holds it; a parent's
+  is its first j columns when those are key columns, all of them when
+  the key holds every one. The `firsts` set of the target's first j
+  values answers the probe. That cache is keyed by target and width,
+  so it is shared with the `Dangling` check when j is the reference's
+  width; a parent filtering by a proper prefix costs one more pass over
+  the parent's rows for that width.
 
 R17 requires, for each combination in that range, at least one row
 holding it in the key's columns; each combination without one gives a
 `Missing` whose `key` maps the key's columns, in the clause's order, to
-the combination. For a key with one reference on its columns or a
-subset of them, the range is that target's first values. A reference
-with a column outside the key plays no part.
+the combination. For a key no other reference filters, the range is
+that target's first values. A reference whose first column is not in
+the key plays no part: filtering by a later column alone would need a
+projection of its target onto that column, which nothing builds.
 
 Which reference gives the combinations decides only where the work
 starts, not the range: that reference admits exactly its own target's
-combinations, so the range is the set every reference on the key's
-columns or a subset of them admits, whichever of two references with
-exactly the key's columns comes first. The rule prefers no target.
+combinations, so the range is the set every reference admits by its
+prefix, whichever of two references with exactly the key's columns
+comes first. The rule prefers no target.
 
-The range is what a clean row can hold. A row must match every
-reference on the key's columns or a subset of them, or it is `Dangling`
-from the one it misses (R20). So a combination that one of them lacks
-can be held only by a dangling row, and requiring a row for it would be
-a `Missing` that no clean database can remove. The reference with
+The range is what the references admit in the key's columns. A row
+must match every reference, or it is `Dangling` from the one it misses
+(R20); a row matching a reference holds, in its prefix, the first
+values of some row of the target. So a combination whose values in a
+reference's prefix begin no row of its target can be held only by a
+dangling row, and requiring a row for it would be a `Missing` that no
+clean database can remove. The range does not promise the converse: a
+combination in it may be completable only by a row that dangles on a
+column outside the key. With `c(a: da, b: db) in p(a, b), some per a`,
+`da` holding `x`, `db` holding `ok` and `p` holding only `(x, bad)`,
+the key ranges over `x` and reports it `Missing`, yet any row with
+`a = x` dangles from `p` or from `db`. Ruling that out would need the
+whole row's references joined, which a key over some of the columns
+does not ask for; the `Missing` there is correct, and the `Dangling` of
+any row that tries names the column at fault. The reference with
 exactly the key's columns is required so that no key ranges over a
 product of domains (section 1).
+
+```
+relation d(n: symbol).
+relation p(a: symbol, b: symbol).
+relation c(a: d, b: symbol) in p(a, b), some per a.
+```
+
+Here `d` gives the values of `some per a` and the parent filters them
+by its prefix `(a)`: a value of `d` that begins no row of `p` needs no
+row, since a row holding it dangles from `p`.
 
 A key has more than one reference on its columns or a subset of them in
 two cases. In the first, a one-column parent stands on a column typed
@@ -320,19 +354,17 @@ list. `Program#constraints` gives each constraint's `label`.
   relation's list of references, built once from its domain columns and
   its parent. The key rule of R15 and the dependency edges of
   `lib/strata/program.rb` read that list, not the columns' types.
-  `Relation` gives, for a key, the reference that gives its
+  `Relation#key_range` gives, for a key, the reference that gives its
   combinations, the first entry of the list with exactly the key's
-  columns, and the references that filter them, every other entry whose
-  columns are all among the key's. `Relation#find_reference`
-  (`lib/strata/declarations.rb:53-59`), which picks the parent's and
-  ignores the rest, and `Parent#reference?` (line 39), which only it
-  calls, have no place under this rule and are deleted. The clause
-  check (line 239) stays as it is: a `some` or `one` key needs at least
-  one reference over it.
+  columns, and the filters, every other entry with a non-empty prefix
+  among the key's columns, cut to that prefix; no entry is preferred
+  for its source. A filter has one column, a domain's, unless it is a
+  wider parent's prefix within the key. The clause check of R15 needs at least one reference over a
+  `some` or `one` key.
 * `lib/strata/declarations.rb`: the key of a parent's matched columns
   is checked once every declaration is resolved, beside the forest
-  check (`forest`, lines 86 and 214), because it reads the parent's
-  resolved clauses, which `parent` (lines 178-204) does not have. For
+  check (`forest`), because it reads the parent's resolved clauses,
+  which `parent`, run as each declaration resolves, does not have. For
   each relation with a parent of more than k columns it asks whether a
   `lone` or `one` clause of the parent has the parent's first k column
   names as its key, compared as sorted lists, as `distinct_keys`
@@ -344,9 +376,9 @@ list. `Program#constraints` gives each constraint's `label`.
   values of the target of the reference that gives its combinations,
   keeping each combination whose values in each filtering reference's
   columns that reference's set holds and that no row of the relation
-  holds (`missing` and `uncovered`, `lib/strata/evaluator.rb:365-390`,
-  which take the giving reference and the filters where they take one
-  reference). The positions of each filter's columns within the giving
+  holds (`missing` and `uncovered` in `lib/strata/evaluator.rb`,
+  which take the key's range: the giving reference and its filters).
+  The positions of each filter's columns within the giving
   reference's are found once for each key, by column name, so a
   combination is projected onto a filter by position; a filter with the
   same one column as the giving reference projects to the combination
@@ -641,6 +673,13 @@ written from the reference:
   order. A rule that filters only by references with exactly the key's
   columns gives a `Missing` for the record `narrow` lacks and fails the
   case.
+* **A key filtered by a prefix (R15, R17):** the `some per a` example
+  of section 2.4 with `d` holding a value that begins no row of `p`,
+  which needs no row, with a child row and without one; a parent that
+  does not filter a key over its second column alone; and a key over a
+  two-column parent whose columns
+  are typed by two domains, each holding one value, where only the
+  parent's combination both domains admit is `Missing`.
 * **A parent's key (R63):** a parent of exactly k columns with no
   clause, accepted; a wider parent with `lone per` its first k columns,
   with `one per` them, and with the key's columns written in another

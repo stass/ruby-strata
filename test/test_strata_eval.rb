@@ -247,6 +247,38 @@ class TestStrataEval < Minitest::Test
                  parent_error("in p(a), some per b"))
   end
 
+  def test_a_parent_without_a_key_over_the_matched_columns_names_the_clause_it_needs
+    text = "relation field(record: symbol, column: symbol, w: integer).\n" \
+           "relation field_type(record: symbol, field: symbol) in field(record, field).\n"
+    assert_equal "(text):2:1: a parent needs a lone or one clause over its first 2 columns, so that a row nests " \
+                 "under one of its rows: lone per (record, column): parent field: in field(record, field)",
+                 program_error(text)
+    one = "relation p(a: symbol, w: integer) lone.\nrelation c(x: symbol) in p(x).\n"
+    assert_match(/: a parent needs a lone or one clause over its first column, .*: lone per a: parent p: in p\(x\)\z/,
+                 program_error(one))
+  end
+
+  def test_a_parent_with_a_some_clause_over_the_matched_columns_is_advised_one
+    text = "relation d(n: symbol).\nrelation p(a: d, w: integer) some per a.\nrelation c(x: symbol) in p(x).\n"
+    assert_match(/its rows: one per a in place of some per a: parent p: in p\(x\)\z/, program_error(text))
+  end
+
+  REASON = "a parent needs a lone or one clause over its first %s, so that a row nests under one of its rows: "
+
+  def test_a_wide_parent_key_error_keeps_its_reason_within_the_limit
+    columns = (1..64).map { format("col%03d", _1) }
+    shared = columns.take(63)
+    text = "relation p(#{columns.map { "#{_1}: symbol" }.join(', ')}).\n" \
+           "relation c(#{shared.map { "#{_1}: symbol" }.join(', ')}) in p(#{shared.join(', ')}).\n"
+    assert_operator program_error(text), :start_with?, "(text):2:1: #{format(REASON, '63 columns')}lone per (col001, "
+  end
+
+  def test_a_long_parent_name_keeps_the_reason_within_the_limit
+    name = "p" * 250
+    text = "relation #{name}(a: symbol, w: integer).\nrelation c(a: symbol) in #{name}(a).\n"
+    assert_operator program_error(text), :start_with?, "(text):2:1: #{format(REASON, 'column')}lone per a: parent ppp"
+  end
+
   def test_a_wide_parent_clause_error_gives_its_reason_before_the_clause
     columns = (1..64).map { format("col%03d", _1) }
     text = "relation c(#{columns.map { "#{_1}: symbol" }.join(', ')}) in q(#{columns.join(', ')}).\n"

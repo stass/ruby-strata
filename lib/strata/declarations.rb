@@ -33,11 +33,17 @@ module Strata
   # A parent clause of R63: the relation's first columns, in order, whose
   # values must begin a row of the parent relation. reference builds its
   # Reference, which Declarations.references stores in the relation's
-  # list; reference? tells whether an entry of that list is it.
+  # list; to_s prints the clause as written.
   Parent = Data.define(:relation, :columns) do
     def reference = Reference.new(columns:, target: relation)
-    def reference?(entry) = entry.target == relation && entry.columns == columns
+    def to_s = Syntax::ParentClause.new(relation:, columns:, at: nil).to_s
   end
+
+  # What a some or one key ranges over (R15, R17): giving is the reference
+  # whose target's first values give the combinations; filters are
+  # references cut to the columns the key holds, each keeping only the
+  # combinations whose values in its columns begin a row of its target.
+  KeyRange = Data.define(:giving, :filters)
 
   # A declared relation. parent is its Parent, or nil when it has none.
   # references lists its references: one for each column typed by a
@@ -50,12 +56,22 @@ module Strata
     def column_names = columns.map(&:name)
     def find_column(name) = by_name[name]
 
-    # R15: the entry of references a some or one key ranges over. Two
-    # references have the key's columns only when a one-column parent
-    # stands on a domain column, and then the key ranges over the parent.
-    def find_reference(key)
-      over = references.select { _1.over?(key) }
-      over.find { parent&.reference?(_1) } || over.first
+    # R15, R17: the range of a some or one key. The first reference with
+    # exactly the key's columns gives the combinations. Every other
+    # reference filters them by its longest prefix of columns that the
+    # key holds, so the range is what the references admit in the key's
+    # columns, whichever reference gives; a combination in it may still
+    # need values outside the key that no target admits. A filter has one
+    # column unless it is the parent's prefix; a reference whose first
+    # column is not in the key plays no part. R15 has refused a key no
+    # reference is over.
+    def key_range(key)
+      giving = references.find { _1.over?(key) }
+      filters = (references - [giving]).filter_map do |reference|
+        prefix = reference.columns.take_while { key.include?(_1) }
+        Reference.new(columns: prefix.freeze, target: reference.target) unless prefix.empty?
+      end
+      KeyRange.new(giving:, filters: filters.uniq)
     end
   end
 
@@ -83,7 +99,7 @@ module Strata
         distinct_keys(clauses, declaration)
         Relation.new(name: declaration.name, columns: own, clauses: clauses.freeze, parent:, references:,
                      at: declaration.at, row: nil)
-      end.tap { forest(_1) }.then { |relations| relations.transform_values { row_class(_1) } }
+      end.tap { forest(_1) }.tap { parent_keys(_1) }.then { |relations| relations.transform_values { row_class(_1) } }
     end
 
     # The relation with its row class, Data over the column names, whose
@@ -225,6 +241,40 @@ module Strata
         end
         rooted.merge!(path)
       end
+    end
+
+    # R63: a parent's first k columns, k its clause's columns, are a key
+    # of the parent: it has exactly k columns, or a lone or one clause
+    # over exactly those columns, in any order. The clause reads the
+    # parent's resolved clauses, so it runs once all are resolved.
+    def parent_keys(relations)
+      relations.each_value do |relation|
+        next if relation.parent.nil?
+
+        parent = relations.fetch(relation.parent.relation)
+        names = parent.column_names.take(relation.parent.columns.size)
+        next if names.size == parent.columns.size || parent.clauses.any? { keyed_by?(_1, names) }
+
+        first = names.size == 1 ? "column" : "#{names.size} columns"
+        raise ProgramError.new("a parent needs a lone or one clause over its first #{first}, so that a row nests " \
+                               "under one of its rows: #{parent_key_advice(parent, names)}: parent #{parent.name}: " \
+                               "#{relation.parent}", at: relation.at)
+      end
+    end
+
+    def keyed_by?(clause, names) = %i[lone one].include?(clause.word) && clause.key.sort == names.sort
+
+    # The clause a parent without the key of R63 should declare: one in
+    # place of a some clause it has over those columns, which a lone
+    # beside it would repeat (R15), else lone. The reason comes before
+    # this advice and every name, so a wide key or a long parent name cut
+    # by the message limit (Error::TEXT_LIMIT) never loses the reason.
+    def parent_key_advice(parent, names)
+      some = parent.clauses.find { _1.word == :some && _1.key.sort == names.sort }
+      return Syntax::Clause.new(word: :lone, key: names, at: nil).to_s if some.nil?
+
+      "#{Syntax::Clause.new(word: :one, key: some.key, at: nil)} in place of " \
+        "#{Syntax::Clause.new(word: :some, key: some.key, at: nil)}"
     end
 
     # index maps the declaration's column names to its columns.

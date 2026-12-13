@@ -217,14 +217,31 @@ all parent columns says `some`); when `some` or `one` has a key whose
 columns are not exactly the columns of one of the relation's references
 (R13), in any order; and when two clauses of one declaration have the
 same set of key columns, whatever their words (`lone per a, one per a`;
-`lone, some`). A key with the columns of the parent's reference ranges
-over the parent (R17); any other key over the one reference with its
-columns. Two references have a key's columns only when a one-column
-parent stands on a domain column. The key then ranges over the parent
-whatever the domain holds: R63 checks only that the base types agree,
-so the parent may hold values the domain lacks, and a row with such a
-value is `Dangling` from the domain. Each reference reports a row
-missing from it on its own (R20).
+`lone, some`).
+
+A `some` or `one` key *ranges over* the combinations of values of its
+columns that the references admit in the key's columns. The
+combinations are the first values of the rows of one target: that of
+the first reference in the relation's list (R13) whose columns are
+exactly the key's. Every other reference filters them by its *prefix*,
+the longest run of its leading columns that lies among the key's: a
+combination stays when its values in those columns, in that reference's
+order, are the first values of some row of that reference's target. A
+domain's prefix is its one column; a parent's is its first j columns
+when those are key columns, so a key over a domain column that is a
+wider parent's first column ranges over the domain's values that begin
+a row of the parent. A reference whose first column is not in the key
+plays no part. Which reference gives the combinations does not change
+the range, which prefers no target. A combination outside the range can
+be held only by a row that dangles (R20) in the key's columns, so no
+`Missing` (R17) asks for one. A combination in the range is not
+promised a clean row: completing it may need values in columns outside
+the key that no target admits, and such a row dangles there. With a
+one-column parent on a domain column the key over that column ranges
+over the values both targets hold, and with a parent of several columns
+some of which are domain columns, over the parent's combinations whose
+values those domains hold. Each reference still reports a row missing
+from it on its own (R20).
 
 **R16. `lone`.** `lone per C` allows at most one row for each combination
 of values of the columns C. For each such combination held by two or
@@ -234,20 +251,22 @@ order, to the combination, and whose `rows` are all rows with it. `lone`
 without `per` allows at most one row in the relation; more give one
 `Duplicate` with the key `{}` and all the rows.
 
-**R17. `some`.** `some per C` ranges over the reference R15 gives for
-C, a column's domain or the parent. It requires, for each distinct combination of the first
-values of the target's rows, as many as the reference has columns, at
-least one row holding the combination in the reference's columns. For
-each combination without such a row there is one `Missing` finding
-whose `relation` is the relation's name and whose `key` maps the key's
-columns, in the clause's order, to the combination's values: for a
-domain column c, `{c: value}` for each value of the domain no row's c
-holds. `some` without `per` requires at
-least one row; an empty relation gives one `Missing` with the key `{}`.
+**R17. `some`.** `some per C` requires, for each combination in the
+range R15 gives C, at least one row holding the combination in the
+columns C. For each combination without such a row there is one
+`Missing` finding whose `relation` is the relation's name and whose
+`key` maps the key's columns, in the clause's order, to the
+combination's values. For a key no other reference filters, the range
+is that target's first values: for a domain column c and no parent
+beginning with c, the range is every value of the domain, and the
+`Missing` findings are `{c: value}` for each of those values that no
+row's c holds. `some` without `per` requires at least one row; an empty
+relation gives one `Missing` with the key `{}`.
 
 **R18. `one`.** `one per C` is `lone per C` and `some per C` together,
-and `one` without `per` is `lone` and `some` together: either kind of
-finding, or both for different values, can follow from it.
+over the same key and so the same range, and `one` without `per` is
+`lone` and `some` together: either kind of finding, or both for
+different values, can follow from it.
 
 ## 4. Facts
 
@@ -852,15 +871,38 @@ Building the program raises `ProgramError` when: a declaration has two
 parent clauses; `r` is not a declared relation; c1 to ck are not the
 declaration's first k columns in declaration order; k exceeds the number
 of columns of `r`; the base type of some ci is not the base type of the
-i-th column of `r`; or the parents lead back round to a relation already
-passed, a relation that is its own parent included. A one-column parent
-may stand beside a domain type on the same column: the type gives the
-column's base type and the values the domain allows, the parent the
-values the relation nests under and its place in the nesting. Neither
-set need lie in the other; a row's value must be in both (R20), and a
-key over the column ranges over the parent (R15). The parents form a
+i-th column of `r`; the first k columns of `r` are no declared key of
+`r`; or the parents lead back round to a relation already passed, a
+relation that is its own parent included. A one-column parent may stand
+beside a domain type on the same column: the type gives the column's
+base type and the values the domain allows, the parent the values the
+relation nests under and its place in the nesting. Neither set need lie
+in the other; a row's value must be in both (R20), and a key over the
+column ranges over the values both hold (R15). The parents form a
 forest, so a reader can walk the nesting from any relation up to a
 relation without a parent.
+
+The first k columns of `r` are a declared key of `r` when `r` has
+exactly k columns, or declares a `lone` or `one` clause whose key is
+exactly its first k columns, in any order. Anything else is refused: no
+clause, a `some` clause, a key over fewer or more columns, and a `lone`
+without `per`; a key over fewer of them makes them unique too, but is
+more likely a mistaken parent clause than a design. A reader nests each
+child row under the parent row its first k values name, and a reference
+alone says only that such a row exists; with the key, a child row of a
+model nests under exactly one parent row: at least one, since a model
+has no `Dangling`, and at most one, since it has no `Duplicate` (R16).
+The key is declared, not proven: data that breaks it is a `Duplicate`
+of the parent. The rule concerns parents only; a domain needs no key
+over its first column. The error is located at the declaration holding
+the parent clause; its message gives the reason first, before any
+name, then the clause the parent needs (`one` in place of a `some` it
+has over those columns, else `lone`), the parent's name and the parent
+clause:
+
+```
+(text):3:1: a parent needs a lone or one clause over its first 2 columns, so that a row nests under one of its rows: lone per (record, column): parent field: in field(record, column)
+```
 
 ## Errors
 
@@ -1062,11 +1104,19 @@ so the owner can check each one.
 34. A one-column parent on a domain column leaves the relation two
     references of that column. Both stay in the list and each reports
     its own `Dangling` (R20), the domain's first (R52, which names the
-    tie its other keys leave); a key over the column ranges over the
-    parent (R15), stated as a rule rather than left to the list's order,
-    whatever the domain holds: R63 compares base types only, so a parent
+    tie its other keys leave). R63 compares base types only, so a parent
     value the domain lacks is not a `ProgramError` but a `Dangling` from
-    the domain of each row that holds it.
+    the domain of each row that holds it, and a domain value the parent
+    lacks a `Dangling` from the parent. A key over the column ranges
+    over the values both hold (R15), and in general over what the
+    references admit in the key's columns, each by its prefix there: a
+    combination one of them lacks can be held only by a row dangling
+    from it, so a `Missing` for it is one no clean database can remove.
+    The range promises no clean completion: a combination in it may
+    still need values outside the key that no target admits. A
+    reference whose first column is outside the key would need a
+    projection of its target onto a later column and plays no part. The
+    range prefers no target, so it does not depend on the list's order.
     A parent that is the column's domain itself is one reference, so a
     row missing from it gives one `Dangling`, not two equal ones
-    (docs/design-parents-and-symbols.md section 2).
+    (docs/design-parents-and-symbols.md sections 2 and 2.4).

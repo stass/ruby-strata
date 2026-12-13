@@ -362,17 +362,16 @@ module Strata
       end
     end
 
-    # R17: each combination of first values of the target of the
-    # reference the key ranges over that no row holds in the key's
-    # columns. A combination comes in the reference's column order; the
-    # key lists its values in the clause's.
+    # R17: each combination of the key's range (Relation#key_range) that
+    # no row holds in the key's columns. A combination comes in the giving
+    # reference's column order; the key lists its values in the clause's.
     def missing(relation, table, clause, position, bases)
       combinations = if clause.key.empty?
                        table.size.zero? ? [[]] : []
                      else
-                       reference = relation.find_reference(clause.key)
-                       order = clause.key.map { reference.columns.index(_1) }
-                       uncovered(relation, table, reference).map { _1.values_at(*order) }
+                       range = relation.key_range(clause.key)
+                       order = clause.key.map { range.giving.columns.index(_1) }
+                       uncovered(relation, table, range).map { _1.values_at(*order) }
                      end
       combinations.each do |values|
         report(Missing, at: relation.at, order: [position, Order.row_key(values)], bases:, relation: relation.name,
@@ -381,12 +380,22 @@ module Strata
       end
     end
 
-    # The combinations of the reference's target's first values no row
-    # holds in the reference's columns, in the reference's column order.
-    def uncovered(relation, table, reference)
-      positions = reference.columns.map { column_index(relation, _1) }
+    # The combinations of the giving reference's target's first values
+    # that each filter's target admits and no row holds in the giving
+    # reference's columns, in its column order. A filter's columns are
+    # found within the giving reference's once, by name, and a combination
+    # is projected onto them by position. A filter has one column, a
+    # domain's, unless it is a wider parent's prefix within the key.
+    def uncovered(relation, table, range)
+      giving = range.giving
+      positions = giving.columns.map { column_index(relation, _1) }
       held = table.rows.to_h { [_1.values_at(*positions), true] }
-      firsts(reference.target, positions.size).each_key.reject { held.key?(_1) }
+      filters = range.filters.map do |filter|
+        [filter.columns.map { giving.columns.index(_1) }, firsts(filter.target, filter.columns.size)]
+      end
+      firsts(giving.target, positions.size).each_key.select do |combination|
+        !held.key?(combination) && filters.all? { |within, admitted| admitted.key?(combination.values_at(*within)) }
+      end
     end
 
     # R47, R48, R50: the Ran of a constraint. One reading an unclean or

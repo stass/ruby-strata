@@ -191,13 +191,16 @@ first column. Such a column is a *reference* to its domain: a list of
 columns whose values must be the first values of some row of a target
 relation (R13). A parent clause `in r(c1, ..., ck)` nests the relation
 under `r`: its first k columns are a reference to `r`, so a row's first
-values must begin a row of its parent, and the parents form a forest
-(R63; [design-parents-and-symbols.md](design-parents-and-symbols.md)
-section 2). `lone per C` allows at most one row for each value of the
+values must begin a row of its parent, those columns are a declared key
+of `r` (`r` has exactly k columns or a `lone` or `one` clause over
+them), and the parents form a forest (R63;
+[design-parents-and-symbols.md](design-parents-and-symbols.md) sections
+2 and 2.2). `lone per C` allows at most one row for each value of the
 columns `C` (a key); `some per C` requires a row for each combination
-of first values of the target of the reference whose columns are `C`,
-the parent when a one-column parent stands on a domain column (R15);
-`one per C` is both; without `per` a clause bounds the whole relation.
+in its range: the first values of the target of the first reference
+whose columns are `C`, kept where every other reference admits them by
+its longest prefix of columns within `C` (R15, section 2.4); `one per
+C` is both; without `per` a clause bounds the whole relation.
 Every relation a program names is declared exactly once.
 
 **Values.** A symbol is `:name`, its name a letter of either case and

@@ -48,7 +48,7 @@ module StrataSpec
       expect: { error: :ProgramError, stage: :program }
     ),
     Case.new(
-      rule: :R15, title: "one per a column with a domain and a narrower parent ranges over the parent",
+      rule: :R15, title: "one per a column with a domain and a narrower parent ranges over the parent's values",
       rules: <<~'DL',
         relation d(n: symbol).
         relation p(n: d).
@@ -63,17 +63,168 @@ module StrataSpec
       expect: { findings: [{ missing: :c, key: { x: :b }, at: [3, 1] }] }
     ),
     Case.new(
-      rule: :R15, title: "some per a column ranges over the parent even where the domain lacks a parent value",
+      rule: :R15, title: "a domain value outside a narrower parent needs no row and dangles from the parent",
+      rules: <<~'DL',
+        relation d(n: symbol).
+        relation p(n: d).
+        relation c(x: d, v: integer) in p(x), one per x.
+        d(n: :a).
+        d(n: :b).
+        d(n: :c).
+        d(n: :e).
+        p(n: :a).
+        p(n: :b).
+        c(x: :b, v: 1).
+        c(x: :c, v: 2).
+      DL
+      expect: { findings: [
+        { missing: :c, key: { x: :a }, at: [3, 1] },
+        { dangling: [:c, { x: :c, v: 2 }], columns: [:x], target: :p, at: [11, 1] }
+      ] }
+    ),
+    Case.new(
+      rule: :R15, title: "some per a column ranges over a domain narrower than the parent",
       rules: <<~'DL',
         relation d(n: symbol).
         relation p(n: symbol).
         relation c(x: d, v: integer) in p(x), some per x.
         d(n: :a).
+        d(n: :b).
         p(n: :a).
+        p(n: :b).
         p(n: :q).
         c(x: :a, v: 1).
       DL
-      expect: { findings: [{ missing: :c, key: { x: :q }, at: [3, 1] }] }
+      expect: { findings: [{ missing: :c, key: { x: :b }, at: [3, 1] }] }
+    ),
+    Case.new(
+      rule: :R15, title: "a parent value outside a narrower domain needs no row and dangles from the domain",
+      rules: <<~'DL',
+        relation d(n: symbol).
+        relation p(n: symbol).
+        relation c(x: d, v: integer) in p(x), one per x.
+        d(n: :a).
+        d(n: :b).
+        p(n: :a).
+        p(n: :b).
+        p(n: :q).
+        p(n: :r).
+        c(x: :b, v: 1).
+        c(x: :q, v: 2).
+      DL
+      expect: { findings: [
+        { missing: :c, key: { x: :a }, at: [3, 1] },
+        { dangling: [:c, { x: :q, v: 2 }], columns: [:x], target: :d, at: [11, 1] }
+      ] }
+    ),
+    Case.new(
+      rule: :R15, title: "a key over a domain and a parent neither inside the other ranges over their common values",
+      rules: <<~'DL',
+        relation d(n: symbol).
+        relation p(n: symbol).
+        relation c(x: d, v: integer) in p(x), some per x.
+        d(n: :a).
+        d(n: :b).
+        d(n: :e).
+        p(n: :b).
+        p(n: :c).
+        p(n: :e).
+        c(x: :e, v: 1).
+      DL
+      expect: { findings: [{ missing: :c, key: { x: :b }, at: [3, 1] }] }
+    ),
+    Case.new(
+      rule: :R15, title: "a two-column key over a parent ranges over the combinations its column's domain admits",
+      rules: <<~'DL',
+        relation narrow(name: symbol).
+        relation wide_column(record: symbol, column: symbol).
+        relation cell(record: narrow, column: symbol, width: integer)
+            one per (record, column), in wide_column(record, column).
+        narrow(name: :r).
+        narrow(name: :s).
+        wide_column(record: :r, column: :c).
+        wide_column(record: :s, column: :c).
+        wide_column(record: :t, column: :c).
+        wide_column(record: :t, column: :d).
+        cell(record: :r, column: :c, width: 1).
+        cell(record: :t, column: :c, width: 2).
+      DL
+      expect: { findings: [
+        { missing: :cell, key: { record: :s, column: :c }, at: [3, 1] },
+        { dangling: [:cell, { record: :t, column: :c, width: 2 }], columns: [:record], target: :narrow, at: [12, 1] }
+      ] }
+    ),
+    Case.new(
+      rule: :R17, title: "a two-column key written in another order gives its missing combination in that order",
+      rules: <<~'DL',
+        relation narrow(name: symbol).
+        relation wide_column(record: symbol, column: symbol).
+        relation cell(record: narrow, column: symbol, width: integer)
+            one per (column, record), in wide_column(record, column).
+        narrow(name: :r).
+        narrow(name: :s).
+        wide_column(record: :r, column: :c).
+        wide_column(record: :s, column: :c).
+        wide_column(record: :t, column: :c).
+        wide_column(record: :t, column: :d).
+        cell(record: :r, column: :c, width: 1).
+        cell(record: :t, column: :c, width: 2).
+      DL
+      expect: { findings: [
+        { missing: :cell, key: { column: :c, record: :s }, at: [3, 1] },
+        { dangling: [:cell, { record: :t, column: :c, width: 2 }], columns: [:record], target: :narrow, at: [12, 1] }
+      ] }
+    ),
+    Case.new(
+      rule: :R15, title: "a key over a domain column is filtered by a wider parent's first column",
+      rules: <<~'DL',
+        relation d(n: symbol).
+        relation p(a: symbol, b: symbol).
+        relation c(a: d, b: symbol) in p(a, b), some per a.
+        d(n: :x).
+        d(n: :y).
+        p(a: :x, b: :k).
+        c(a: :x, b: :k).
+      DL
+      expect: { findings: [] }
+    ),
+    Case.new(
+      rule: :R17, title: "a key filtered by a wider parent's first column reports only the values it admits",
+      rules: <<~'DL',
+        relation d(n: symbol).
+        relation p(a: symbol, b: symbol).
+        relation c(a: d, b: symbol) in p(a, b), some per a.
+        d(n: :x).
+        d(n: :y).
+        p(a: :x, b: :k).
+      DL
+      expect: { findings: [{ missing: :c, key: { a: :x }, at: [3, 1] }] }
+    ),
+    Case.new(
+      rule: :R15, title: "a parent does not filter a key over a column after its first",
+      rules: <<~'DL',
+        relation d(n: symbol).
+        relation p(a: symbol, b: symbol).
+        relation c(a: symbol, b: d) in p(a, b), some per b.
+        d(n: :x).
+        p(a: :p, b: :y).
+      DL
+      expect: { findings: [{ missing: :c, key: { b: :x }, at: [3, 1] }] }
+    ),
+    Case.new(
+      rule: :R15, title: "a key over a parent's columns is filtered by the domain of each column",
+      rules: <<~'DL',
+        relation da(n: symbol).
+        relation db(n: symbol).
+        relation p(a: symbol, b: symbol).
+        relation c(a: da, b: db, v: integer) in p(a, b), some per (a, b).
+        da(n: :x).
+        db(n: :y).
+        p(a: :x, b: :y).
+        p(a: :x, b: :z).
+        p(a: :w, b: :y).
+      DL
+      expect: { findings: [{ missing: :c, key: { a: :x, b: :y }, at: [4, 1] }] }
     ),
     Case.new(
       rule: :R15, title: "a row holding a parent value the domain lacks dangles from the domain alone",
@@ -93,7 +244,7 @@ module StrataSpec
     Case.new(
       rule: :R17, title: "some per a one-column parent reports each parent value without a row",
       rules: <<~'DL',
-        relation p(n: symbol, w: integer).
+        relation p(n: symbol, w: integer) lone per n.
         relation c(x: symbol, v: integer) in p(x), some per x.
         p(n: :a, w: 1).
         p(n: :b, w: 2).
@@ -119,7 +270,7 @@ module StrataSpec
     Case.new(
       rule: :R18, title: "one per a two-column parent reports a duplicate and a missing key in clause order",
       rules: <<~'DL',
-        relation p(a: symbol, b: integer, w: integer).
+        relation p(a: symbol, b: integer, w: integer) lone per (a, b).
         relation c(a: symbol, b: integer, v: integer) in p(a, b), one per (b, a).
         p(a: :x, b: 1, w: 0).
         p(a: :x, b: 2, w: 0).
@@ -164,7 +315,7 @@ module StrataSpec
     Case.new(
       rule: :R20, title: "a derived row whose parent columns begin no parent row dangles at the rule",
       rules: <<~'DL',
-        relation p(a: symbol, b: integer, w: integer).
+        relation p(a: symbol, b: integer, w: integer) lone per (a, b).
         relation c(a: symbol, b: integer) in p(a, b).
         relation seen(a: symbol, b: integer).
         p(a: :x, b: 1, w: 0).
@@ -355,13 +506,106 @@ module StrataSpec
     ),
     Case.new(
       rule: :R63, title: "parents leading back round are a program error",
-      rules: "relation a(x: symbol) in b(x).\nrelation b(x: symbol, y: integer) in c(x).\nrelation c(x: symbol) in a(x).\n",
+      rules: "relation a(x: symbol) in b(x).\nrelation b(x: symbol, y: integer) lone per x, in c(x).\nrelation c(x: symbol) in a(x).\n",
       expect: { error: :ProgramError, stage: :program }
     ),
     Case.new(
       rule: :R63, title: "a relation that is its own parent is a program error",
-      rules: "relation a(x: symbol, y: symbol) in a(x).\n",
+      rules: "relation a(x: symbol, y: symbol) lone per x, in a(x).\n",
       expect: { error: :ProgramError, stage: :program, at: [1, 1] }
+    ),
+    Case.new(
+      rule: :R63, title: "a parent of exactly the parent clause's columns needs no clause",
+      rules: <<~'DL',
+        relation p(a: symbol, b: symbol).
+        relation c(a: symbol, b: symbol, v: integer) in p(a, b).
+        p(a: :x, b: :y).
+        c(a: :x, b: :y, v: 1).
+      DL
+      expect: { rows: { c: [{ a: :x, b: :y, v: 1 }] } }
+    ),
+    Case.new(
+      rule: :R63, title: "a wider parent declaring lone per the matched columns is accepted",
+      rules: <<~'DL',
+        relation p(a: symbol, b: symbol, w: integer) lone per (a, b).
+        relation c(a: symbol, b: symbol) in p(a, b).
+        p(a: :x, b: :y, w: 1).
+        c(a: :x, b: :y).
+      DL
+      expect: { rows: { c: [{ a: :x, b: :y }] } }
+    ),
+    Case.new(
+      rule: :R63, title: "a wider parent declaring one per the matched column is accepted",
+      rules: <<~'DL',
+        relation d(n: symbol).
+        relation p(a: d, w: integer) one per a.
+        relation c(a: symbol) in p(a).
+        d(n: :x).
+        p(a: :x, w: 1).
+        c(a: :x).
+      DL
+      expect: { rows: { c: [{ a: :x }] } }
+    ),
+    Case.new(
+      rule: :R63, title: "a parent's key may name the matched columns in another order",
+      rules: <<~'DL',
+        relation p(a: symbol, b: symbol, w: integer) lone per (b, a).
+        relation c(a: symbol, b: symbol) in p(a, b).
+        p(a: :x, b: :y, w: 1).
+        c(a: :x, b: :y).
+      DL
+      expect: { rows: { c: [{ a: :x, b: :y }] } }
+    ),
+    Case.new(
+      rule: :R63, title: "a wider parent without a key over the matched columns is a program error",
+      rules: "relation p(a: symbol, b: symbol, w: integer).\nrelation c(a: symbol, b: symbol) in p(a, b).\n",
+      expect: { error: :ProgramError, stage: :program, at: [2, 1] }
+    ),
+    Case.new(
+      rule: :R63, title: "a some clause over the matched column is no key of the parent",
+      rules: "relation d(n: symbol).\nrelation p(a: d, w: integer) some per a.\nrelation c(a: symbol) in p(a).\n",
+      expect: { error: :ProgramError, stage: :program, at: [3, 1] }
+    ),
+    Case.new(
+      rule: :R63, title: "a parent key over the first of two matched columns is a program error",
+      rules: "relation p(a: symbol, b: symbol, w: integer) lone per a.\n" \
+             "relation c(a: symbol, b: symbol) in p(a, b).\n",
+      expect: { error: :ProgramError, stage: :program, at: [2, 1] }
+    ),
+    Case.new(
+      rule: :R63, title: "a lone parent without per is a program error",
+      rules: "relation p(a: symbol, w: integer) lone.\nrelation c(a: symbol) in p(a).\n",
+      expect: { error: :ProgramError, stage: :program, at: [2, 1] }
+    ),
+    Case.new(
+      rule: :R63, title: "a parent key over the matched columns and one more is a program error",
+      rules: "relation p(a: symbol, b: symbol, w: integer, z: integer) lone per (a, b, w).\n" \
+             "relation c(a: symbol, b: symbol) in p(a, b).\n",
+      expect: { error: :ProgramError, stage: :program, at: [2, 1] }
+    ),
+    Case.new(
+      rule: :R63, title: "a domain needs no key over its first column",
+      rules: <<~'DL',
+        relation d(n: symbol, w: integer).
+        relation c(x: d) some per x.
+        d(n: :a, w: 1).
+        d(n: :a, w: 2).
+        c(x: :a).
+      DL
+      expect: { findings: [] }
+    ),
+    Case.new(
+      rule: :R63, title: "two parent rows sharing the matched columns are a duplicate and skip the child",
+      rules: <<~'DL',
+        relation p(a: symbol, w: integer) lone per a.
+        relation c(a: symbol, v: integer) in p(a).
+        p(a: :x, w: 1).
+        p(a: :x, w: 2).
+        c(a: :x, v: 0).
+      DL
+      expect: { findings: [{ duplicate: :p, key: { a: :x }, rows: [[:p, { a: :x, w: 1 }], [:p, { a: :x, w: 2 }]],
+                             at: [1, 1] }],
+                skipped: %i[c] }
     ),
     Case.new(
       rule: :R63, title: "a parent clause needs a column",
