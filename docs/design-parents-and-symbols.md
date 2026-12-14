@@ -34,12 +34,12 @@ Left out, each for want of a need that pays for it:
   combination of two domains' values). No table uses it, a constraint
   with a negated atom says it, and it is the one form whose cost is a
   product.
-* **Several parents for one relation, and parent columns other than the
-  first k.** No table uses either; one parent on a column prefix keeps
-  the nesting a forest a consumer walks without choices.
-* **Several constraints under one label, a tabular fact form and prose
-  on a constraint.** Each is a separate decision with no table
-  depending on it.
+* **Several parents for one relation.** No table uses it; one parent
+  keeps the nesting a forest a consumer walks without choices. (A parent
+  clause may name any of the relation's columns, and several constraints
+  may carry one label: docs/design-labels-blocks-and-text.md.)
+* **A tabular fact form and prose on a constraint.** Each is a separate
+  decision with no table depending on it.
 
 A string-joining aggregate and edits read from facts text are designed
 in [design-join-and-named-edits.md](design-join-and-named-edits.md).
@@ -55,8 +55,8 @@ of references:
 
 * each column typed by a domain (R13) is a reference of that one column
   to the domain;
-* a parent clause is a reference of the relation's first k columns to
-  its parent.
+* a parent clause is a reference of k of the relation's columns to its
+  parent's first k (docs/design-labels-blocks-and-text.md section 5).
 
 ```
 relation field(record: symbol, column: symbol).
@@ -77,10 +77,12 @@ relation are always named.
 ### 2.2 R63: parent clauses
 
 **R63. Parent clauses.** A clause `in r(c1, ..., ck)`, k >= 1, makes
-`r` the relation's *parent*: a reference (R13) of c1 to ck to `r`.
+`r` the relation's *parent*: a reference (R13) of c1 to ck, in the
+clause's order, to `r`'s first k columns (the mapping of
+docs/design-labels-blocks-and-text.md section 5.3).
 Building the program raises `ProgramError` when: a declaration has two
-parent clauses; `r` is not a declared relation; c1 to ck are not the
-declaration's first k columns in declaration order; k exceeds the number
+parent clauses; `r` is not a declared relation; some ci is not a
+column of the declaration; the clause names a column twice; k exceeds the number
 of columns of `r`; the base type of some ci is not the base type of the
 i-th column of `r`; the first k columns of `r` are no declared key of
 `r`; or the parents lead back round to a relation already passed, a
@@ -108,7 +110,8 @@ loader checks; such a parent states `lone per (record, column)` as
 well.
 
 The reason is what a parent is for. A consumer nests each child row
-under the parent row its first k values name. A reference alone says
+under the parent row its values in c1 to ck, in the clause's order,
+name (docs/design-labels-blocks-and-text.md section 5.3). A reference alone says
 that such a row exists (R20); if two rows of `r` begin with the same k
 values, the child row nests under both, or under whichever the consumer
 finds first. With the key, a child row of a model has exactly one
@@ -203,7 +206,7 @@ leading columns within the key:
   stays when its values in those columns, in that reference's order,
   are the first values of some row of that reference's target. A
   domain's prefix is its one column when the key holds it; a parent's
-  is its first j columns when those are key columns, all of them when
+  is the first j columns its clause names when those are key columns, all of them when
   the key holds every one. The `firsts` set of the target's first j
   values answers the probe. That cache is keyed by target and width,
   so it is shared with the `Dangling` check when j is the reference's
@@ -326,7 +329,10 @@ relation whose columns are all parent columns says `some`.
   one edit in different relations share a location; their findings
   order first by relation name, for `Misfit` as for `Dangling`, so rows
   of different relations are never compared.
-* **R21.** Blocks are unchanged.
+* **R21.** A block under a head of the inner relation's parent fills
+  the columns the parent clause names from the head's first k values,
+  by the mapping of docs/design-labels-blocks-and-text.md section 5.3;
+  that design's section 6 gives the rule.
 
 ### 2.6 The interface
 

@@ -18,6 +18,13 @@ sections 12, 13 and 14 are sections 10, 11 and 12 here.
   Sharing a reused relation's frozen table (rows, membership and
   indexes) would remove the copy; measure first. Component:
   `lib/strata/evaluator.rb`, `lib/strata/store.rb`.
+* [Medium] **Deep Ruby-built expressions overflow the printer.**
+  `statements:` prints its tree before the parser checks R59's depth,
+  and the expression printers (`Binary`, `Call`, `Neg`, `Paren` `#to_s`)
+  recurse, so a generator's expression nested thousands deep raises
+  `SystemStackError` instead of a located `LimitError`. Print
+  iteratively, as docs/design-labels-blocks-and-text.md does for
+  blocks. Component: `lib/strata/syntax.rb`.
 
 ## Planned features
 

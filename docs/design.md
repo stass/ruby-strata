@@ -18,6 +18,13 @@ from facts text and locates them there, and a `join` aggregate that
 writes folded text in order) are designed in
 [design-join-and-named-edits.md](design-join-and-named-edits.md).
 
+Several constraints under one label, a folded text block, the text
+functions `replace` and `capital`, parent clauses over any columns of
+a declaration, and blocks that take their parent's key and nest, with
+the reasons an ordinal column, a row-producing `split` and a
+statements-only mark are left out, are designed in
+[design-labels-blocks-and-text.md](design-labels-blocks-and-text.md).
+
 The engine is named Strata (section 11). Everything this document says
 about Strata's own speed and size is **provisional** until its first
 user's experiment E1 (section 1) has measured it; each such value says
@@ -190,12 +197,16 @@ relation, a domain: the column then holds only values of that relation's
 first column. Such a column is a *reference* to its domain: a list of
 columns whose values must be the first values of some row of a target
 relation (R13). A parent clause `in r(c1, ..., ck)` nests the relation
-under `r`: its first k columns are a reference to `r`, so a row's first
-values must begin a row of its parent, those columns are a declared key
-of `r` (`r` has exactly k columns or a `lone` or `one` clause over
-them), and the parents form a forest (R63;
+under `r`: the k distinct columns it names, any of the relation's, are
+a reference to `r` matched in the clause's order to `r`'s first k
+columns, so a row's values in them must begin a row of its parent;
+`r`'s first k columns are a declared key of `r` (`r` has exactly k
+columns or a `lone` or `one` clause over them), and the parents form a
+forest (R63;
 [design-parents-and-symbols.md](design-parents-and-symbols.md) sections
-2 and 2.2). `lone per C` allows at most one row for each value of the
+2 and 2.2; the mapping is stated in
+[design-labels-blocks-and-text.md](design-labels-blocks-and-text.md)
+section 5.3). `lone per C` allows at most one row for each value of the
 columns `C` (a key); `some per C` requires a row for each combination
 in its range: the first values of the target of the first reference
 whose columns are `C`, kept where every other reference admits them by
@@ -218,12 +229,19 @@ short for `column: column`, a variable named like the column, as in a
 Ruby pattern. A column left out matches any value. A fact is an atom with
 a constant for every column; stated twice, it is a finding. A fact
 followed by `{ ... }` in place of its `.` heads a block: each fact inside
-takes the head's first column value as its own first column, so an
-entry's citations and marks stand under it without repeating its id.
+takes from its head, when the head's relation is its parent, the
+columns its parent clause names (by the mapping of
+[design-labels-blocks-and-text.md](design-labels-blocks-and-text.md)
+section 5.3), and otherwise the head's first column value as its own
+first column, so an entry's citations and marks stand under it without
+repeating its id. Blocks nest, at most 32 deep (R21, R59).
 
 **Rules and constraints.** `head if body.` derives rows; `forbid label
-if body.` states that the body never holds, under a label unique in the
-program. A body is a comma-separated list of atoms, negated atoms (`not
+if body.` states that the body never holds, under a label its findings
+carry; several constraints may share one label, whose violations are
+then the union over them
+([design-labels-blocks-and-text.md](design-labels-blocks-and-text.md)
+section 2). A body is a comma-separated list of atoms, negated atoms (`not
 atom`), comparisons (`=`, `!=`, `<`, `<=`, `>`, `>=`) over expressions,
 and aggregates. `x = expression` binds `x` when nothing else does. A head
 argument may be an expression. Recursion is allowed; relations are sets.
@@ -463,7 +481,7 @@ limits queries under them too.
 |---|---|---|
 | `Violation` | `label`, `bindings`, `rows` | a `forbid` body holds: its variables' values, and the rows its atoms matched |
 | `Misfit` | `row`, `column` | a value outside its column's type or interval |
-| `Dangling` | `row`, `columns`, `target` | a row whose values in a reference's columns (a column typed by a domain, or the first columns a parent clause names) are not the first values of any row of the target, the domain or the parent |
+| `Dangling` | `row`, `columns`, `target` | a row whose values in a reference's columns (a column typed by a domain, or the columns a parent clause names, in the clause's order) are not the first values of any row of the target, the domain or the parent |
 | `Duplicate` | `relation`, `key`, `rows` | more than one row for a `lone` or `one` key |
 | `Missing` | `relation`, `key` | no row for a value that `some` or `one` requires |
 | `Restated` | `row`, `first` | a fact stated twice; `first` is where it was first stated |
@@ -616,8 +634,10 @@ never read as what its text happens to spell. A constant whose value is
 not a Strata value (R56) raises `ValueError` as it prints, and anything
 in `statements:` but a declaration, fact, block, rule or constraint
 raises `ProgramError`. A member Ruby cannot print at all, such as a
-body that is not a list, raises Ruby's own error, and so does a tree
-nested deeper than the Ruby stack, since printing recurses.
+body that is not a list, raises Ruby's own error, and so does an
+expression nested deeper than the Ruby stack, since printing an
+expression recurses (`TODO.md`); blocks print with an explicit stack
+(docs/design-labels-blocks-and-text.md section 6.3).
 
 `Strata.dump(rows)` writes rows as facts, one per line, columns named, in
 the relation's order; parsing the text gives the rows back. An integer is

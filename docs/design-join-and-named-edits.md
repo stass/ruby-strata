@@ -159,8 +159,8 @@ at the same location, and then what an edit raises. In R46's stages:
 |---|---|---|
 | The arguments | `ValueError`: rows with `text:`; `name:` without `text:`; a `name:` that is no String and no list of Strings as long as the texts | nowhere; `value` is the argument |
 | Reading | `SourceError`: a text that is not UTF-8, holds NUL or is too long (R1) | the text by name, and the first bad byte where there is one |
-| Parsing | `ParseError`: anything outside the fact grammar (R2, R19, R21); it wins over the `LimitError` of a string too long (R8) | the first token that does not fit, `n:line:column` |
-| The declarations | `ProgramError`: an undeclared relation, an unknown, missing or repeated column, an inner fact giving its first column (R19, R21) | the fact |
+| Parsing | `ParseError`: anything outside the fact grammar (R2, R19, R21); it wins over the `LimitError` of a string too long (R8) or of a block nested more than 32 deep (R59) | the first token that does not fit, `n:line:column`; the `LimitError`, the string or the 33rd head's relation name |
+| The declarations | `ProgramError`: an undeclared relation, an unknown, missing or repeated column, an inner fact giving a column it takes from its head (R19, R21: under its parent's head the columns its parent clause names, by the mapping of docs/design-labels-blocks-and-text.md section 5.3, else its first column) | the fact |
 | The edit | `RowError`: a text stating no row; a fact stating a row already stated; a row stated twice by the texts (R55) | the fact, for a row stated twice the second fact; a text stating no row is named, with no line |
 
 A row's values need no check of R56: a constant of the fact grammar is
