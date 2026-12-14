@@ -463,7 +463,12 @@ the greater of two values of one base type, by R11. They never fail. A
 not this function.
 
 **R37. Text functions.** Positions count characters (code points), the
-first being 1.
+first being 1. The *occurrences* of a non-empty t in s are found from
+the left, each search starting where the last occurrence ends, so they
+never overlap. The *pieces* of s by t are the texts before the first
+occurrence, between each two and after the last; a piece may be empty.
+An empty t has no occurrences here, so s is its own one piece; `index`
+alone gives 1 for an empty t (decision 1).
 
 * `length(s)` is the number of characters of s.
 * `cat(s1, s2, ...)` takes one or more strings and is their
@@ -476,6 +481,28 @@ first being 1.
   if there is none and `1` if t is empty.
 * `lower(s)` and `upper(s)` map the ASCII letters A to Z and a to z to
   lower or upper case and leave every other character as it is.
+* `replace(s, t, u)` is the pieces of s by t with u between each two:
+  every occurrence of t replaced by u, the result not searched again.
+  `replace("aaa", "aa", "b")` is `"ba"`, `replace("a_b", "_", "__")` is
+  `"a__b"` and `replace(" a  b ", " ", "_")` is `"_a__b_"`. u is text,
+  not a template: `replace("x_y", "_", "\\0")` is the four characters
+  `x\0y`. An empty t fails (R39), since an empty pattern is a mistake
+  with no one meaning. A result over 65,536 bytes fails (R39), as for
+  `cat`; its size is known from the number of occurrences before any is
+  replaced, so no call builds a long string to refuse it.
+* `capital(s, sep)` is the pieces of s by sep, the first character of
+  each non-empty piece mapped as `upper` maps it, with sep between each
+  two. `capital("line_width", "_")` is `"Line_Width"`,
+  `capital("a__b", "_")` is `"A__B"`, `capital("abab", "ab")` is
+  `"abab"` (its three pieces are empty), and `capital("line_width", "")`
+  is `"Line_width"`: an empty sep makes s one piece, so only its first
+  character is mapped. It never fails and never changes length.
+  `capital` alters no occurrence of sep, so for a non-empty sep holding
+  no upper-case ASCII letter, as `_`, `-` and a space are,
+  `replace(capital(s, sep), sep, u)` replaces exactly the occurrences
+  `capital` found; with an upper-case letter in sep a mapped character
+  can complete a new one: `capital("aAA", "AA")` is `"AAA"`, and
+  `replace("AAA", "AA", "_")` is `"_A"`.
 * `string(v)` is the text of a value of any base type: for an integer
   its decimal numeral, with `-` before a negative one (`string(-12)` is
   `"-12"`); for a symbol its name, without the colon (`string(:iob)` is
@@ -515,6 +542,8 @@ of any other name, or with another number of arguments, raises
 | `substr` | string, integer, integer | string | no |
 | `index` | 2 strings | integer | no |
 | `lower`, `upper` | string | string | no |
+| `replace` | 3 strings | string | yes |
+| `capital` | 2 strings | string | no |
 | `string` | integer, symbol or string | string | yes |
 | `symbol` | string | symbol | yes |
 | `is_symbol` | string | integer | no |
@@ -526,10 +555,10 @@ of any other name, or with another number of arguments, raises
 zero divisor; `+`, `-`, `*`, `shl` or a `sum` aggregate (R43) gives a
 result of magnitude 2^64 or more; `band`, `bor`, `bxor`, `shl`, `shr`,
 `hex` or `oct` has a negative operand; `shl` has a left operand above 0
-and a count of 64 or more; `cat` or `string` gives a string over 65,536
-bytes; `hex` or `oct` has a width above 65,536; `symbol` has an operand
-that is not a symbol name (R7); a `join` aggregate (R65) gives a string
-over 65,536 bytes. A
+and a count of 64 or more; `cat`, `string` or `replace` gives a string
+over 65,536 bytes; `replace` has an empty t; `hex` or `oct` has a width
+above 65,536; `symbol` has an operand that is not a symbol name (R7); a
+`join` aggregate (R65) gives a string over 65,536 bytes. A
 `Failure` finding names the `operation` (`:+`, `:-`, `:*`, `:/`, `:mod`,
 the function's name as a symbol, `:sum` or `:join`) and its `operands`:
 the operand values in order, or for `sum` a one-element list holding the
@@ -1065,14 +1094,16 @@ so the owner can check each one.
 2. `lower` and `upper` change ASCII letters only (R37), so the result
    never depends on the Ruby version's Unicode tables and never changes
    length.
-3. The function catalogue (R38) holds what the tables call, and five
-   more for rules beyond them: `bor` and `bxor` complete `band`, and
-   `string`, `hex` and `oct` write a value as text. The tables' two uses
-   of awklog's `oct` report a mask in octal, which the design does with
-   an octal interval instead. `matches` is left out, so no function takes
-   a pattern. `min` and `max` are also two-argument functions (R36), which the
-   first user's `rules/cadr.dl:199` and `rules/state-image.dl:149` need,
-   and `cat` takes one or more arguments (`rules/state-image.dl:101-102`).
+3. The function catalogue (R38) holds what the tables call, and more for
+   rules beyond them: `bor` and `bxor` complete `band`; `string`, `hex`
+   and `oct` write a value as text; `symbol` and `is_symbol` read one
+   back (decision 32); and `replace` and `capital` spell a name
+   (decision 40). The tables' two uses of awklog's `oct` report a mask
+   in octal, which the design does with an octal interval instead.
+   `matches` is left out, so no function takes a pattern. `min` and
+   `max` are also two-argument functions (R36), which the first user's
+   `rules/cadr.dl:199` and `rules/state-image.dl:149` need, and `cat`
+   takes one or more arguments (`rules/state-image.dl:101-102`).
 4. A failing expression is judged by "false beats failed" (R40): a
    binding with any false literal is dropped even if another literal
    failed. This is a stronger, order-free form of the design's "literals
@@ -1283,7 +1314,24 @@ so the owner can check each one.
     an owner whose key is not that column could not be named as a
     parent if the clause had to name the first columns. Nothing reads
     the declaration's leading columns: a reference is already any list
-    of columns (a domain column is one in any place), and the range of a key (R15), the
-    `Dangling` findings (R20, R52) and the forest work per reference,
-    in the clause's order (docs/design-labels-blocks-and-text.md
+    of columns (a domain column is one in any place), and the range of
+    a key (R15), the `Dangling` findings (R20, R52) and the forest work
+    per reference, in the clause's order (docs/design-labels-blocks-and-text.md
     section 5).
+40. `replace` and `capital` (R37) are general text functions, not one
+    built-in per naming convention: each spelling of a snake_case name
+    is one expression composed of them. Both work on the pieces of one
+    definition of occurrences, found from the left without overlap. t
+    and u are text, not patterns, so no function takes a pattern
+    (decision 3). An empty t fails, since an empty pattern is a mistake
+    with no one meaning, while an empty sep is meaningful: s is one
+    piece and only its first character is mapped. `capital` maps the
+    first character of each piece; the other reading, the first
+    character of s and the first after each occurrence of sep, differs
+    only when that character begins an occurrence and sep starts with a
+    lower-case ASCII letter, where `capital("abab", "ab")` would be
+    `"AbAb"`, changing the occurrences themselves. On pieces `capital`
+    never changes an occurrence, which is what makes
+    `replace(capital(s, sep), sep, u)`, for a non-empty sep holding no
+    upper-case ASCII letter, replace exactly the separators `capital`
+    found (docs/design-labels-blocks-and-text.md section 4).

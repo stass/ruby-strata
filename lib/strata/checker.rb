@@ -24,8 +24,8 @@ module Strata
   # its known values, the keys of a Hash; a domain it leaves out is open.
   # A query passes none, so R62 leaves it alone.
   class Checker
-    FUNCTIONS = %i[band bor bxor shl shr min max length cat substr index lower upper string
-                   symbol is_symbol hex oct].freeze
+    FUNCTIONS = %i[band bor bxor shl shr min max length cat substr index lower upper replace
+                   capital string symbol is_symbol hex oct].freeze
 
     def self.rule(rule, relations, known:) =
       new(relations:, statement: rule, head: rule.head, refuse_single_use: true, known:).call
@@ -388,6 +388,8 @@ module Strata
       in [:substr, [:string, :integer, :integer]] then :string
       in [:index, [:string, :string]] then :integer
       in [:lower | :upper, [:string]] then :string
+      in [:replace, [:string, :string, :string]] then :string
+      in [:capital, [:string, :string]] then :string
       in [:string, [_]] then :string
       in [:symbol, [:string]] then :symbol
       in [:is_symbol, [:string]] then :integer

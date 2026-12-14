@@ -100,6 +100,41 @@ module Strata
       -value.to_s(base).rjust(width, "0").encode(Encoding::UTF_8)
     end
 
+    # R37: the pieces of s by t, the texts around the occurrences of t
+    # found from the left, each search starting where the last occurrence
+    # ends; an empty t has no occurrences, so s is its one piece. bounds
+    # holds byte offsets in pairs, each piece's start and end, the last
+    # start being where the next search begins. Byte offsets spare each
+    # search a count of characters from the start of s; an occurrence of
+    # valid UTF-8 in valid UTF-8 starts and ends on a character.
+    # String#split is not used: it reads " " as any run of whitespace,
+    # drops leading empty fields and splits "" into characters.
+    def pieces(s, t)
+      return [s] if t.empty?
+
+      bounds = [0]
+      while (at = s.byteindex(t, bounds.last))
+        bounds << at << (at + t.bytesize)
+      end
+      [*bounds, s.bytesize].each_slice(2).map { |from, to| s.byteslice(from, to - from) }
+    end
+
+    # R37: replace. Its size is known from the pieces before they are
+    # joined, so no call builds a string over the limit to refuse it. The
+    # pieces are joined with u as plain text, never as a gsub template.
+    def replaced(s, t, u)
+      return nil if t.empty?
+
+      parts = pieces(s, t)
+      size = parts.sum(&:bytesize) + (u.bytesize * (parts.size - 1))
+      -parts.join(u) if size <= MAX_STRING
+    end
+
+    # R37: capital. The first character of each non-empty piece is mapped
+    # as upper maps it, ASCII only, so the length never changes.
+    def capitalised(s, sep) =
+      -pieces(s, sep).map { _1.empty? ? _1 : _1[0].tr("a-z", "A-Z") + _1[1..] }.join(sep)
+
     # Each function gives its result, or nil when it fails (R39).
     FUNCTIONS = {
       "+": ->(a, b) { fit(a + b) },
@@ -120,6 +155,8 @@ module Strata
       index: ->(s, t) { s.index(t)&.+(1) || 0 },
       lower: ->(s) { -s.tr("A-Z", "a-z") },
       upper: ->(s) { -s.tr("a-z", "A-Z") },
+      replace: ->(s, t, u) { replaced(s, t, u) },
+      capital: ->(s, sep) { capitalised(s, sep) },
       string: ->(v) { text(v) },
       symbol: ->(s) { s.to_sym if Value.spells_symbol?(s) },
       is_symbol: ->(s) { Value.spells_symbol?(s) ? 1 : 0 },

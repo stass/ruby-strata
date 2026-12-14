@@ -255,13 +255,34 @@ is a misspelt join variable that makes a silent cross product; in a
 truncating), the bit functions `band bor bxor shl shr` on non-negative
 integers, `min` and `max` of two values of one base type, the text
 functions `length cat substr index lower upper`, which count characters,
+`replace capital`, which work on the pieces of a text around the
+occurrences of another, found from the left without overlap,
 `string hex oct`, which write a value as text, and `symbol`, which
 reads a symbol from its name, with `is_symbol` testing that a text is
-one; `cat` joins one or more strings. The catalogue holds what the
-tables call, `bor` and `bxor` to complete `band`, and the conversions a rule beyond the tables
-needs to read an id's spelling or write a number in a base; the tables'
+one; `cat` joins one or more strings. `replace(s, t, u)` puts u between
+the pieces of s by t, as plain text, and `capital(s, sep)` maps the
+first character of each piece of s by sep as `upper` does. The
+catalogue holds what the
+tables call, `bor` and `bxor` to complete `band`, the conversions a rule beyond the tables
+needs to read an id's spelling or write a number in a base, and
+`replace` and `capital`, from which each spelling of a snake_case name
+is one expression; the tables'
 two uses of awklog's `oct` report a mask in octal, which a column
-declared with an octal interval does instead (section 5.7).
+declared with an octal interval does instead (section 5.7). For a name
+`s = string(x)`:
+
+```
+pascal = replace(capital(s, "_"), "_", ""),        # LineWidth
+camel = replace(cat(lower(substr(s, 1, 1)),
+                    substr(capital(s, "_"), 2, length(s))), "_", ""),  # lineWidth
+capitalised = capital(s, ""),                     # Line_width
+kebab = replace(s, "_", "-")                      # line-width
+```
+
+`_` holds no upper-case letter, so each `replace` removes exactly the
+separators `capital` found
+([design-labels-blocks-and-text.md](design-labels-blocks-and-text.md)
+section 4).
 
 **Aggregates.** `v = count { body }`, `v = sum(x) { body }`, `min(x)`,
 `max(x)`, and `join(w, sep)`, which writes the texts of a string or
@@ -296,8 +317,9 @@ each solution that reaches it.
   rows.
 * *Failure.* Division by zero, a result outside the integer range, a
   bit function, `hex` or `oct` given a negative operand, a `hex` or `oct`
-  width above 65,536 and a string longer than 65,536 bytes, a `join`'s
-  included, are failures (section 6.3). Literals that cannot fail run before
+  width above 65,536, a `replace` with an empty pattern and a string
+  longer than 65,536 bytes, a `join`'s included, are failures (section
+  6.3). Literals that cannot fail run before
   those that can, so a guard such as `d != 0` protects `n / d` wherever
   it is written.
 
@@ -934,6 +956,7 @@ can fail.
 | indexes | the same programs give the same model with index lookups replaced by scans | a test-only index that omits one row must be caught |
 | order independence | shuffling statements and body literals changes neither the model nor the findings | an unguarded division by a zero in the facts must be a `Failure` in every order |
 | join | for generated lists of strings and of symbols, with repeats, and a generated separator, stated in two orders, `join` equals a reference that sorts the texts by their code points, or its `Failure` with the reference's byte count past 65,536 (R65) | a fold that joins in the order solutions arrive must be caught |
+| replace and capital | for generated texts over a small alphabet, `replace(s, t, u)` and `capital(s, sep)` equal a reference that scans occurrences with `String#index` and joins the pieces, or the `Failure` past 65,536 bytes, and so does `replace(capital(s, sep), sep, u)` for a non-empty sep with no upper-case letter (R37, R39) | a `replace` reading u as a `gsub` template, a `replace` through `split`, and a `capital` through `upcase` must each be caught |
 | edit equals rebuild | for random edits, of any relation (R23, R57), `db.with(r).check` equals the check of a database built from scratch with the same rows, statistics included but for their `:reused` marks, under the default limits and under small ones, a crossed limit's message and location included | a test-only edit that removes only a row's first statement, a test-only graph that hides one dependency edge, one that hides the domains typing a node's columns, a reused node whose statistics lose its steps, a reused node that does not charge its recorded steps, and a reused node reading a relation the rules state or derive must each be caught |
 | round trip | `parse(print(tree)) == tree`; `parse(dump(rows)) == rows` | a printer that drops a column must be caught |
 | typing | a program that passes the type check never fails on a value's type | a seeded ill-typed comparison must be refused when the program is built |
