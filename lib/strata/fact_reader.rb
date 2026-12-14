@@ -57,55 +57,65 @@ module Strata
     def self.rows(sources, relations:) =
       Facts.new(relations).call(read(sources) || Facts.of(Parser.parse(sources, role: :facts)))
 
-    # The Statings of the sources in order, or nil if one of them holds
-    # anything but plain facts and blocks.
+    # The expanded statements of the sources in order (Facts::Stating), or
+    # nil if one of them holds anything but plain facts and blocks. Every
+    # source's reader appends to the one list, so a head's index names it
+    # among all the sources' statements (Facts#call).
     def self.read(sources)
-      sources.each_with_object([]) do |source, statings|
-        found = new(source).statings
-        return nil unless found
-
-        statings.concat(found)
-      end
+      statings = []
+      statings if sources.all? { new(_1, statings).read }
     end
 
     private_class_method :new
 
-    # The Statings of the source, or nil when it is to go to Parser, which
-    # is so three ways: the reader meets what it does not read and throws
+    def initialize(source, statings)
+      super(source)
+      @statings = statings
+    end
+
+    # Appends the source's expanded statements and says whether it read
+    # them all; false when the source is to go to Parser, which is so
+    # three ways: the reader meets what it does not read and throws
     # :unread, a literal is malformed and the Lexer's helper raises
     # ParseError, or a string is too long and the helper records a
-    # LimitError.
-    def statings
-      found = catch(:unread) { statements }
-      found unless limit_error
+    # LimitError. What it appended is then never used.
+    def read
+      catch(:unread) { statements } && !limit_error
     rescue ParseError
-      nil
+      false
     end
 
     private
 
-    def unread = throw(:unread, nil)
+    def unread = throw(:unread, false)
 
+    # One loop over the stack of the open blocks, each the index of its
+    # head, as Parser#block reads them: an atom is a fact under the
+    # innermost open head, a `{` after it opens its block, a `}` closes
+    # the innermost. A block opened under MAX_DEPTH others, a source
+    # ending inside a block and a stray `}` all go to Parser.
     def statements
-      found = []
-      skip_trivia
-      until @scanner.eos?
-        head = atom
-        found << (accept(DOT) ? head : head.with(inner: block))
+      open = []
+      loop do
         skip_trivia
+        if @scanner.eos?
+          return true if open.empty?
+
+          unread
+        elsif !open.empty? && accept(CLOSE_BRACE)
+          open.pop
+        else
+          @statings << atom(open.last)
+          next if accept(DOT)
+
+          expect(OPEN_BRACE)
+          unread if open.size == Parser::MAX_DEPTH
+          open << (@statings.size - 1)
+        end
       end
-      found
     end
 
-    # `{`, then atoms each ended by `.`, then `}`.
-    def block
-      expect(OPEN_BRACE)
-      inner = []
-      inner << atom.tap { expect(DOT) } until accept(CLOSE_BRACE)
-      inner
-    end
-
-    def atom
+    def atom(head)
       skip_trivia
       start_token
       relation = @scanner.scan(NAME)&.to_sym
@@ -118,7 +128,7 @@ module Strata
         pairs << pair while accept(COMMA)
         expect(CLOSE_PAREN)
       end
-      Facts::Stating.new(relation:, pairs:, at:, inner: [])
+      Facts::Stating.new(relation:, pairs:, at:, head:)
     end
 
     def pair

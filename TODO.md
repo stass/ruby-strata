@@ -22,9 +22,14 @@ sections 12, 13 and 14 are sections 10, 11 and 12 here.
   `statements:` prints its tree before the parser checks R59's depth,
   and the expression printers (`Binary`, `Call`, `Neg`, `Paren` `#to_s`)
   recurse, so a generator's expression nested thousands deep raises
-  `SystemStackError` instead of a located `LimitError`. Print
-  iteratively, as docs/design-labels-blocks-and-text.md does for
-  blocks. Component: `lib/strata/syntax.rb`.
+  `SystemStackError` instead of a located `LimitError`. A member of a
+  kind the parser never builds recurses the same way when it nests a
+  chain: a block given as a block's head, as a fact's atom or as an
+  atom's relation prints through `to_s`, and `Statements.verify`
+  compares it with the recursive `Syntax.bare`. Print iteratively, as
+  docs/design-labels-blocks-and-text.md does for blocks, and check each
+  member's kind as the printer meets it. Component:
+  `lib/strata/syntax.rb`, `lib/strata/statements.rb`.
 
 ## Planned features
 

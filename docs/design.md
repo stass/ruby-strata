@@ -293,6 +293,29 @@ combination of matched rows, not over the distinct values of `x`, so two
 fields with equal counts both add, and a `join` writes a value once for
 each solution that reaches it.
 
+**An order-only sequence.** A position that only orders its group is
+stated, with gaps (10, 20, 30) so an insertion takes a free number
+between its neighbours; no column is filled from the order of a
+block's facts (LANGUAGE.md decision 42). Where the output prints a
+dense number, a `count` derives it:
+
+```
+relation part(item: item, name: symbol, position: 1..999, title: string)
+    lone per (item, name), lone per (item, position), in item(item).
+relation part_number(item: item, name: symbol, n: 1..999).
+
+part_number(item:, name:, n:) if
+    part(item:, name:, position: p),
+    n = count { part(item:, position: o), o <= p }.
+```
+
+With positions unique in a group, as `lone per (item, position)` makes
+them, `n` runs from 1 to the group's size with no gap and no repeat.
+The `count` costs steps quadratic in a group's size (R60), about 10,000
+for a group of 100
+([design-labels-blocks-and-text.md](design-labels-blocks-and-text.md)
+section 7.1).
+
 **Semantics.**
 
 * *Safety and typing.* Every variable is bound by a positive atom or an
@@ -881,10 +904,14 @@ Strata does not defend against hostile programs or hostile data
   There is no include directive, so a source cannot name a file, and
   no function takes a pattern.
 * **Structural limits.** A source is at most 16 MB, an expression nests
-  at most 32 levels, a body holds at most 256 literals and a declaration
-  at most 256 columns, so neither the parser, a join nor a row class can
-  exhaust the Ruby stack. Nothing recurses in Ruby in proportion to the
-  data: a node's fixed point is a loop over rounds.
+  at most 32 levels, blocks nest at most 32 deep, a body holds at most
+  256 literals and a declaration at most 256 columns, so neither the
+  parser, a join nor a row class can exhaust the Ruby stack. Nothing
+  recurses in Ruby in proportion to the data: a node's fixed point is a
+  loop over rounds, and blocks are read, printed and expanded by loops
+  over explicit stacks, the printer indenting no deeper than the block
+  limit, so a tree built in Ruby of any depth prints to text linear in
+  its size (docs/design-labels-blocks-and-text.md section 6.3).
 * **Runaway guards.** `db.check(limits:)` takes a `Strata::Limits`
   (`rows:`, `steps:`): how many rows the rules may derive and how many
   candidate rows the atoms may examine. The defaults are 2,097,152 rows

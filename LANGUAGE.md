@@ -304,13 +304,20 @@ that would bind a variable to it does not match that row, so a rule
 never computes with a value of the wrong type.
 
 **R21. Blocks.** A fact followed by `{` instead of `.` is a block head:
-it states its row, and the facts up to the matching `}` are its inner
-facts. An inner fact gives every column of its relation except the
-first, and takes the head's first-column value as its first column. An
-inner fact that gives its first column raises `ProgramError`; a block
-inside a block and any statement other than a fact inside the braces
-raise `ParseError`. A block may be empty. The value taken is checked
-against the inner relation's first column like any other value (R20).
+it states its row, and the statements up to the matching `}` are its
+inner facts, each a fact or itself a block head. An inner fact takes
+some columns from the row of the head immediately enclosing it and
+gives every other column (R19). When the head's relation is the parent
+(R63) of the inner fact's relation, the inner fact takes the columns
+its parent clause names, c1 to ck, ci taking the head's i-th value.
+Under any other head it takes its first column, which takes the head's
+first value. An inner fact that gives a column it takes raises
+`ProgramError`, located at the inner fact, whose message names that
+column (the first in column order when it gives several); any
+statement other than a fact or a block inside the braces raises
+`ParseError`. A block may be empty. The values taken are checked
+against the inner relation's columns like any other value (R20).
+Blocks nest at most 32 deep (R59).
 
 **R22. Restated rows.** A row stated more than once is a finding at
 every statement after the first: a `Restated` finding whose `row` is the
@@ -834,11 +841,21 @@ literal.
 **R59. Parsing limits.** A body, and the inside of an aggregate's braces,
 holds at most 256 literals, a declaration at most 256 columns, and an
 expression has depth at most 32
-(R33); more raises `LimitError` while the program or the query is built.
-The source size limit is R1 and the string size limit R8. These are
-structural limits that keep Ruby itself working: a row class is
-`Data.define` over its relation's columns, and the engine compiles
-bodies and expressions with Ruby recursion no deeper than they nest.
+(R33); more raises `LimitError` while the program, the database, an
+edit or the query is built. A block head with 32 blocks around it
+raises `LimitError`, located at its relation name, while the source
+holding it is read, whether it is a rules source, a facts source or the
+text of an edit (R64). The source size limit is R1 and the string size
+limit R8. These are structural limits that keep Ruby itself working: a
+row class is `Data.define` over its relation's columns, and the engine
+compiles bodies and expressions with Ruby recursion no deeper than they
+nest. Blocks are read, printed and expanded with no Ruby recursion; the
+block limit bounds the syntax trees Strata builds and returns, whose
+`==`, `hash` and `inspect` are Ruby's own and recursive. Like the other
+limits it is structural, not derived from the program: a parent chain
+may be longer than 32, its deeper levels written as separate blocks or
+flat, and the first-column rule of R21 lets blocks nest outside the
+parent forest.
 
 **R60. Evaluation limits.** `db.check(limits:)` takes `rows:` and
 `steps:`, by default 2,097,152 and 100,000,000. These defaults are
@@ -999,7 +1016,7 @@ as not given. `without` and `replace` take rows only.
 
 The arguments are checked first; then the texts raise what a facts
 source of the same texts raises, at the same location, in R46's stages
-(`SourceError`, then `ParseError` or the `LimitError` of R8, then
+(`SourceError`, then `ParseError` or the `LimitError` of R8 or R59, then
 `ProgramError`); then the edit raises its `RowError`. A `RowError` of a
 fact is located at that fact, for a row stated twice at the second
 fact; one of a text that states no row names the text and has no line.
@@ -1335,3 +1352,33 @@ so the owner can check each one.
     `replace(capital(s, sep), sep, u)`, for a non-empty sep holding no
     upper-case ASCII letter, replace exactly the separators `capital`
     found (docs/design-labels-blocks-and-text.md section 4).
+41. The columns an inner fact takes (R21) are read from its parent
+    clause and not declared on the block; under a head that is not its
+    parent it takes its first column. Blocks nest to the depth of the
+    expression limit (R59), and every walk over blocks is a loop over
+    an explicit stack. Three other fills were weighed. Filling from the
+    head relation's key fills the wrong columns: a key says which of
+    the head's columns identify its row, not which of the inner
+    relation's columns hold them, so by position a one-column key fills
+    the first column of `port(name, unit)`, the wrong one, and a
+    two-column key of a head that is not the parent fills two columns
+    that refer to nothing, silently whenever their base types agree; by
+    name, `unit`'s key `name` meets `port`'s own `name`, and every
+    rename would change what a block means. Requiring the parent columns
+    to lead the declaration fails for a domain, whose values are its
+    first column and order its rows (R11), so its owner cannot come
+    first. A column list written at the head states again, at every
+    block, what the declaration states once. The parent clause is the
+    one statement of which inner columns name which head columns
+    (docs/design-labels-blocks-and-text.md section 6).
+42. No column is filled from the order of a block's inner facts. The
+    rows of every relation do not depend on the order of statements
+    (R46), and this would be the first exception, in the files edited
+    most: a facts file could no longer be sorted, split or merged
+    without changing its model, splitting a block would restart the
+    count, and a dump (R61) and an edit (R56, R64) would still have to
+    write the number. A position that is a value is stated; one that
+    only orders its group is stated with gaps, and a dense number the
+    output needs is derived by a `count` over the group, as
+    docs/design.md section 4 shows
+    (docs/design-labels-blocks-and-text.md section 7.1).

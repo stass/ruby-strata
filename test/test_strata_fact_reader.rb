@@ -6,22 +6,32 @@
 # on random facts sources, plain and mutated into malformed ones, a
 # database's rows, or its error with message and location, are those
 # Parser and Facts give, and wherever the reader reads a source it reads
-# what Parser does. Its seeded failure: a reader that lets a minus stand
-# apart from its integer. The generator's seed is printed with every
-# failure; STRATA_SEED repeats a run.
+# what Parser does. Its seeded failures: a reader that lets a minus
+# stand apart from its integer, and one that reads blocks nested past
+# R59's limit; beside them, a reader numbering each source's heads in a
+# list of its own. The generator's seed is printed with every failure;
+# STRATA_SEED repeats a run.
 
 require "minitest/autorun"
 require_relative "../lib/strata"
 
 class StrataFactReaderTest < Minitest::Test
+  # q takes its first column under any head; r's parent is p and s's is
+  # r, by columns after s's own, so their inner facts take the parent
+  # clause's columns under a head of their parent.
   RULES = <<~DL
-    relation p(a: symbol, b: integer, c: string).
+    relation p(a: symbol, b: integer, c: string) lone per a.
     relation q(k: symbol, v: -100..100).
+    relation r(x: integer, k: symbol, w: integer) lone per (x, k), in p(k).
+    relation s(t: string, x: integer, k: symbol) in r(x, k).
   DL
   PROGRAM = Strata.program(text: RULES)
   SEED = Integer(ENV.fetch("STRATA_SEED", Random.new_seed % (2**32)))
   RUNS = 400
-  COLUMNS = { p: %w[a b c], q: %w[k v] }.freeze
+  COLUMNS = { p: %w[a b c], q: %w[k v], r: %w[x k w], s: %w[t x k] }.freeze
+  # The columns an inner fact takes under a head of its parent (R21).
+  TAKEN = { %i[r p] => %w[k], %i[s r] => %w[x k] }.freeze
+  NESTING = 4
   VALUES = [":s", ":s_1", ":hasOwnProperty", ":S", "0", "42", "0x1F", "0o17", "0b101", "-3", "-0x10", '"text"', '"a\\"b\\\\"',
             '"x\\n\\t\\r"', "\"\u00e9\"", '"j" "oined"', "\"j\" # c\n \"x\"", "18446744073709551615",
             "\"\"\"\n  t \\\\ \"q\" # x\n\n  \"\"\"", "\"\"\"\r\n  a\r\n  \"\"\" \"j\"",
@@ -66,6 +76,65 @@ class StrataFactReaderTest < Minitest::Test
     refute_nil disagreement(sources, reader: LaxReader)
     caught = random_cases(5 * RUNS).count { |_, random_sources| disagreement(random_sources, reader: LaxReader) }
     assert_operator caught, :>=, 1, "STRATA_SEED=#{SEED}"
+  end
+
+  # A reader that reads blocks nested past R59's limit: FactReader's
+  # statements without its line `unread if open.size == Parser::MAX_DEPTH`.
+  class DeepReader < Strata::FactReader
+    private
+
+    def statements
+      open = []
+      loop do
+        skip_trivia
+        if @scanner.eos?
+          return true if open.empty?
+
+          unread
+        elsif !open.empty? && accept(CLOSE_BRACE)
+          open.pop
+        else
+          @statings << atom(open.last)
+          next if accept(DOT)
+
+          expect(OPEN_BRACE)
+          open << (@statings.size - 1)
+        end
+      end
+    end
+  end
+
+  # A reader that numbers each source's heads in a list of its own and
+  # concatenates the lists, so a later source's index names a head of an
+  # earlier one.
+  class LocalReader < Strata::FactReader
+    def self.read(sources)
+      lists = sources.map { |source| [].tap { return nil unless new(source, _1).read } }
+      lists.flatten(1)
+    end
+  end
+
+  # The seeded failure of the depth limit: a 33-deep source, which
+  # Parser refuses, read by a reader with no limit.
+  def test_the_check_catches_a_reader_with_no_depth_limit
+    deep = source("p(a: :s, b: 1, c: \"x\") {#{' q(v: 1) {' * 32}#{' }' * 33}\n")
+    assert_raises(Strata::LimitError) { Strata::Parser.parse([deep], role: :facts) }
+    assert_nil disagreement([deep])
+    deepest = source("p(a: :s, b: 1, c: \"x\") {#{' q(v: 1) {' * 31}#{' }' * 32}\n")
+    assert_equal 32, Strata::FactReader.read([deepest]).size
+    assert_nil disagreement([deepest])
+    refute_nil disagreement([deep], reader: DeepReader)
+  end
+
+  # R21, R22: each source's inner facts take from heads of that source,
+  # though one list holds every source's statements.
+  def test_a_later_source_takes_from_its_own_heads
+    sources = [source("p(a: :a, b: 1, c: \"x\") { r(x: 1, w: 0). }\n"), source("p(a: :b, b: 2, c: \"y\") { r(x: 2, w: 0). }\n", order: 1)]
+    rows = lambda do |reader|
+      Strata::Facts.new(PROGRAM.relations).call(reader.read(sources)).select { _1.relation == :r }.map(&:values)
+    end
+    assert_equal [[1, :a, 0], [2, :b, 0]], rows.call(Strata::FactReader)
+    assert_equal [[1, :a, 0], [2, :a, 0]], rows.call(LocalReader)
   end
 
   def test_a_database_reads_plain_and_malformed_sources_alike
@@ -129,19 +198,26 @@ class StrataFactReaderTest < Minitest::Test
     end
   end
 
-  def statement(random)
-    head = atom(:p, random)
-    return [*head, "."] if random.rand(3).positive?
+  # A fact or a block of the relation as tokens, each inner fact leaving
+  # out, all but now and then, the columns it takes from its head, and
+  # blocks nested at most NESTING deep, which bounds the recursion.
+  def statement(random, relation = :p, skip: [], depth: 1)
+    head = atom(relation, random, skip:)
+    return [*head, "."] if depth == NESTING || random.rand(3).positive?
 
-    inner = Array.new(random.rand(3)) { [*atom(:q, random, skip: random.rand(5).zero? ? nil : "k"), "."] }
+    inner = Array.new(random.rand(4)) do
+      child = %i[q r s].sample(random:)
+      taken = TAKEN.fetch([child, relation]) { [COLUMNS.fetch(child).first] }
+      statement(random, child, skip: random.rand(5).zero? ? [] : taken, depth: depth + 1)
+    end
     [*head, "{", *inner.flatten, "}"]
   end
 
   # An atom of the relation as tokens: its columns in random order, now
   # and then one missing, unknown, reserved or given twice, or a reserved
   # word for its name.
-  def atom(relation, random, skip: nil)
-    columns = (COLUMNS.fetch(relation) - [skip]).shuffle(random:)
+  def atom(relation, random, skip: [])
+    columns = (COLUMNS.fetch(relation) - skip).shuffle(random:)
     case random.rand(30)
     when 0 then columns.pop
     when 1 then columns << "zz"

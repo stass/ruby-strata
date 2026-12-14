@@ -12,6 +12,10 @@ module Strata
   # parsing that text gives an equal tree. Locations take no part in
   # equality, so a tree compares by structure alone.
   module Syntax
+    # The depth limit of R59: expressions and blocks nest at most this
+    # deep. The parser enforces it; the printer indents no deeper.
+    MAX_DEPTH = 32
+
     # Equality, eql? and hash over every member but the location. A list
     # member is kept as a frozen copy, so a node is immutable all through.
     module Node
@@ -56,11 +60,12 @@ module Strata
     end
     ParentClause = node(:relation, :columns) { def to_s = "in #{relation}(#{columns.join(', ')})" }
 
-    # Statements holding atoms (R19, R21, R24, R47). The inner facts of a
-    # block are atoms without the head's first column.
+    # Statements holding atoms (R19, R21, R24, R47). A block's facts are
+    # its inner facts in order, each an atom without the columns it takes
+    # from its head (R21) or itself a Block; Syntax.print writes it.
     Fact = node(:atom) { def to_s = "#{atom}." }
     Block = node(:head, :facts) do
-      def to_s = "#{head} {\n#{facts.map { "  #{_1}.\n" }.join}}"
+      def to_s = Syntax.print([self]).chomp
     end
     Rule = node(:head, :body) { def to_s = "#{head} if #{body.join(', ')}." }
     Forbid = node(:label, :body) { def to_s = "forbid #{label} if #{body.join(', ')}." }
@@ -110,10 +115,48 @@ module Strata
     BASES = { dec: ["", 10], hex: ["0x", 16], oct: ["0o", 8], bin: ["0b", 2] }.freeze
     ESCAPES = { '"' => '\\"', "\\" => "\\\\", "\n" => "\\n", "\t" => "\\t", "\r" => "\\r" }.freeze
 
+    # Marks, on write_block's stack, where a block's closing brace goes:
+    # pushed below the block's inner facts, it is popped after them.
+    CLOSE = Object.new.freeze
+    private_constant :CLOSE
+
     module_function
 
-    # The text of a list of statements: each on a line of its own.
-    def print(statements) = statements.map { "#{_1}\n" }.join
+    # The text of a list of statements: each on a line of its own, and a
+    # block's head, each of its inner facts and its closing brace each on
+    # a line (write_block).
+    def print(statements)
+      statements.each_with_object(+"") do |statement, text|
+        statement.is_a?(Block) ? write_block(statement, text) : text << "#{statement}\n"
+      end
+    end
+
+    # Writes a block by one loop over an explicit stack of what is still
+    # to write, each with the number of blocks around it, so no Ruby
+    # recursion follows the nesting (docs/design-labels-blocks-and-text.md
+    # section 6.3). A line is indented two spaces for each block around
+    # it, up to MAX_DEPTH blocks: a deeper line is never part of a source
+    # the parser accepts, and the cap keeps the text linear in the size of
+    # the tree. An inner element other than an atom or a block raises
+    # ProgramError, as Statements.source does for a stray statement. A
+    # member of another kind elsewhere, such as a block as a head, prints
+    # by its own to_s (TODO.md).
+    def write_block(block, text)
+      pending = [[block, 0]]
+      until pending.empty?
+        node, depth = pending.pop
+        margin = "  " * [depth, MAX_DEPTH].min
+        case node
+        in CLOSE then text << "#{margin}}\n"
+        in Block[head:, facts:]
+          text << "#{margin}#{head} {\n"
+          pending << [CLOSE, depth]
+          pending.concat(facts.reverse.map { [_1, depth + 1] })
+        in Atom then text << "#{margin}#{node}.\n"
+        else raise ProgramError, "a block holds atoms and blocks, not a #{node.class}"
+        end
+      end
+    end
 
     # A value as a constant of R6 to R8, an integer in the given base. A
     # string escapes the five characters R8 escapes and writes every other
@@ -198,6 +241,6 @@ module Strata
 
     def precedence(binary) =
       PRECEDENCE.fetch(binary.op) { raise ProgramError, "an arithmetic operator is one of :+, :-, :*, :/ and :mod" }
-    private_class_method :folded, :precedence
+    private_class_method :write_block, :folded, :precedence
   end
 end

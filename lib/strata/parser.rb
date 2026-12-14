@@ -27,9 +27,10 @@ module Strata
   # No input can exhaust the Ruby stack: the parser recurses only into
   # nested expressions, and an operand nested past the depth limit is
   # recognised by skim_operand, a loop with an explicit stack, without
-  # building a tree.
+  # building a tree. Nested blocks are read by block, one loop over a
+  # stack of the open blocks.
   class Parser
-    MAX_DEPTH = 32
+    MAX_DEPTH = Syntax::MAX_DEPTH
     MAX_LITERALS = 256
     # Each column is an argument of Data.define, which a few hundred
     # thousand overflow on Ruby 3.2 (LANGUAGE.md decision 25).
@@ -252,14 +253,35 @@ module Strata
 
     def touching?(minus, literal) = literal.line == minus.line && literal.column == minus.column + 1
 
+    # The block of a head whose `{` has been read: inner facts, each ended
+    # by `.` or itself the head of a nested block, up to the matching `}`
+    # (R21). One loop over a stack of the open blocks, each its head and
+    # the inner facts read so far: an inner head followed by `{` pushes,
+    # `}` pops and adds the finished block to the one below it. A head
+    # with MAX_DEPTH blocks around it records the LimitError of R59 and
+    # the parse reads on, since a ParseError later in the sources wins.
     def block(head)
-      facts = []
-      until accept("}")
-        inner = head_atom
-        expect(".")
-        facts << fact_atom(inner)
+      open = [[head, []]]
+      loop do
+        _, innermost_facts = open.last
+        if accept("}")
+          closed_head, closed_facts = open.pop
+          closed = Syntax::Block.new(head: closed_head, facts: closed_facts, at: closed_head.at)
+          return closed if open.empty?
+
+          _, enclosing_facts = open.last
+          enclosing_facts << closed
+        else
+          inner = head_atom
+          if accept("{")
+            limit(inner.at, "blocks nest deeper than #{MAX_DEPTH}") if open.size == MAX_DEPTH
+            open << [fact_atom(inner), []]
+          else
+            fail_at(peek, "'.' or '{'") unless accept(".")
+            innermost_facts << fact_atom(inner)
+          end
+        end
       end
-      Syntax::Block.new(head:, facts:, at: head.at)
     end
 
     def rule(head)

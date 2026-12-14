@@ -758,8 +758,8 @@ in one place, the parser:
 | Path | Walk | Depth |
 |---|---|---|
 | `Parser#block` | one loop over a stack of open blocks: an inner head followed by `{` pushes, `}` pops and appends the finished block to the one below | records the `LimitError` when a 33rd block opens and reads on to the end of the source |
-| `FactReader#block` | one loop over a stack of open heads, emitting each fact as it is read | gives up (`unread`) when a 33rd opens, so `Parser` reads the source and raises |
-| `Syntax.print`, which `Syntax::Block#to_s` and `Statements.source` use | one loop over a stack of (block, next inner fact) pairs, writing each line indented two spaces per enclosing block, at most 64 | none: the parser of the printed text checks it |
+| `FactReader#statements` | one loop over a stack of open heads, emitting each fact as it is read | gives up (`unread`) when a 33rd opens, so `Parser` reads the source and raises |
+| `Syntax.print`, which `Syntax::Block#to_s` and `Statements.source` use | one loop over a stack of what is still to write, each a node or the mark of a closing brace with its depth: a block pushes its closing mark, then its inner facts above it, so its brace is written after them; each line is indented two spaces per enclosing block, at most 64 | none: the parser of the printed text checks it |
 | `Facts.of`, `Facts#call` | `Facts.of` flattens the tree into the expanded statements, each `Stating` naming its enclosing head by its index in the one list of all the sources' statements (section 6.5); `Facts#call` is one pass over that list, each head's row computed before its inner facts' | none: the parser has bounded the tree |
 
 **The printed size.** The printer indents a line two spaces for each
@@ -784,8 +784,15 @@ source `(statements)` (R51). A printed text past R1's size limit, as a
 deep tree whose heads hold long strings prints, is a `SourceError`
 first, by R46's stage order. `Statements.verify`, which
 compares the given tree with the parsed one by Ruby's own recursive
-`==`, runs only after the parser accepts the text, so on a tree at most
-32 deep.
+`==`, runs only after the parser accepts the text. A given block more
+than 32 deep can still print to accepted text when its names hold text
+of their own that hides its braces in a text block; it differs from
+every parsed statement, so `verify` refuses it, found by a loop, before
+comparing, and compares by recursion only blocks at most 32 deep. All
+of this holds for a tree whose members are each of the kind the parser
+builds; a member of another kind, such as a block given as a block's
+head or as a fact's atom, prints and compares by Ruby's own recursion,
+as an expression does (`TODO.md`).
 
 The flat list of expanded statements is also the invariant of section
 1 as data: `Facts#call` sees no block, only facts that name their head.
@@ -858,7 +865,7 @@ with their reasons:
   The parent clause is the one statement of which inner columns name
   which head columns, and a head that is not the parent keeps the
   first-column rule unchanged.
-* **Keep the first-k rule of R63 and reorder the columns.** A relation
+* **Require the parent columns to lead the declaration.** A relation
   that is a domain takes its values from its first column and R11
   orders its rows by it, so its owner cannot come first (section 5.1).
 * **A column list written at the head.** It states again, at every
@@ -908,7 +915,7 @@ fact, or is written flat.
   more spaces down to 32 levels and no further, an inner Block without
   a `.`; `Syntax::Block#to_s` calls it. An inner element that is neither an atom nor a Block raises
   `ProgramError`, as `Statements.source` does for a stray statement.
-* `Parser#block` and `FactReader#block` read an inner head followed by
+* `Parser#block` and `FactReader#statements` read an inner head followed by
   `{` as a nested block, with the stacks and the limit of section 6.3.
 * `Stating` loses `inner` and gains `head`, the index of the enclosing
   head's Stating, nil at the top. The index is into the one list a

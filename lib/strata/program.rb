@@ -91,47 +91,77 @@ module Strata
   # The rows that facts and blocks state, checked against the
   # declarations (R19, R21).
   class Facts
-    # A fact or a block as Facts checks it: the relation, the column and
-    # value of each argument in written order, and where its atom starts.
-    # inner holds a block's inner facts, each without the head's first
-    # column; a fact has none, as a block with no inner facts.
-    Stating = Data.define(:relation, :pairs, :at, :inner)
+    # One expanded fact statement (docs/design-labels-blocks-and-text.md
+    # section 1) as Facts checks it: the relation, the column and value of
+    # each argument in written order, where its atom starts, and head, the
+    # index of the Stating of the block head immediately enclosing it in
+    # the list Facts#call is given, or nil for a statement in no block. A
+    # block head is a Stating like any other, before its inner facts.
+    Stating = Data.define(:relation, :pairs, :at, :head)
 
-    # The Statings of the facts and blocks among statements, in order.
+    # The expanded statements of the facts and blocks among statements, in
+    # text order, each block flattened in place by one loop over a stack.
+    # Given the statements of all the sources of one Facts#call, so a
+    # head's index names it among all of them.
     def self.of(statements)
-      statements.filter_map do |statement|
+      statements.each_with_object([]) do |statement, statings|
         case statement
-        in Syntax::Fact[atom:] then stating(atom, [])
-        in Syntax::Block[head:, facts:] then stating(head, facts.map { stating(_1, []) })
+        in Syntax::Fact[atom:] then statings << stating(atom, nil)
+        in Syntax::Block then expand(statement, statings)
         else nil
         end
       end
     end
 
-    def self.stating(atom, inner) =
-      Stating.new(relation: atom.relation, pairs: atom.args.map { [_1.column, _1.value.value] }, at: atom.at, inner:)
-    private_class_method :stating
+    # Appends a block's expanded statements: its head, then each inner
+    # fact, a nested block's in its place.
+    def self.expand(block, statings)
+      pending = [[block, nil]]
+      until pending.empty?
+        node, head = pending.pop
+        case node
+        in Syntax::Block[head: atom, facts:]
+          statings << stating(atom, head)
+          pending.concat(facts.reverse.map { [_1, statings.size - 1] })
+        in Syntax::Atom then statings << stating(node, head)
+        end
+      end
+    end
+
+    def self.stating(atom, head) =
+      Stating.new(relation: atom.relation, pairs: atom.args.map { [_1.column, _1.value.value] }, at: atom.at, head:)
+    private_class_method :expand, :stating
 
     def initialize(relations)
       @relations = relations
     end
 
-    # The rows of the Statings: each one's own, then its inner facts'.
+    # The row of each Stating, in order: an inner fact's head comes before
+    # it, so its row is there when the inner fact takes from it.
     def call(statings)
-      statings.flat_map do |stating|
-        head_row = row(stating, stating.pairs)
-        [head_row, *stating.inner.map { inner_row(_1, head_row.values.first) }]
+      statings.each_with_object([]) do |stating, rows|
+        rows << (stating.head ? inner_row(stating, rows.fetch(stating.head)) : row(stating, stating.pairs))
       end.freeze
     end
 
     private
 
-    # An inner fact takes the head's first-column value as its first column.
-    def inner_row(stating, first_value)
-      first = relation(stating).columns.first.name
-      error(stating, "an inner fact of #{stating.relation} takes #{first} from its block") if stating.pairs.any? { _1.first == first }
-      row(stating, [[first, first_value], *stating.pairs])
+    # An inner fact takes from its head's row the columns it shares with
+    # that head (R21) and gives the rest; giving one it takes is an error
+    # naming the first such column in column order.
+    def inner_row(stating, head_row)
+      relation = relation(stating)
+      taken = taken_columns(relation, head_row.relation).zip(head_row.values)
+      given = relation.column_names.find { |name| taken.assoc(name) && stating.pairs.assoc(name) }
+      error(stating, "an inner fact of #{stating.relation} takes #{given} from its block") if given
+      row(stating, [*taken, *stating.pairs])
     end
+
+    # Under a head of its parent (R63) an inner fact takes the columns
+    # its parent clause names, the clause's i-th the head's i-th value;
+    # under any other head, its first column, the head's first value.
+    def taken_columns(relation, head) =
+      relation.parent&.relation == head ? relation.parent.columns : [relation.columns.first.name]
 
     def row(stating, pairs)
       relation = relation(stating)

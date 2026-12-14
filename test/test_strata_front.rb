@@ -132,6 +132,48 @@ class TestStrataFront < Minitest::Test
     end
   end
 
+  # R21: the message names the column the inner fact gives and takes, so
+  # a reader can delete it without reading the declarations; the first in
+  # column order when it gives several.
+  def test_an_inner_fact_giving_a_taken_column_names_that_column
+    rules = <<~DL
+      relation item(name: symbol).
+      relation part(item: item, name: symbol, title: string) lone per (item, name), in item(item).
+      relation note(item: item, part: symbol, text: string) in part(item, part).
+      item(name: :m).
+      part(item: :m, name: :p, title: "P") {
+        note(text: "x", part: :p, item: :m).
+      }
+    DL
+    error = assert_raises(Strata::ProgramError) { Strata.program(text: rules) }
+    assert_equal "(text):6:3: an inner fact of note takes item from its block", error.message
+    error = assert_raises(Strata::ProgramError) { Strata.program(text: rules.sub(", item: :m", "")) }
+    assert_equal "(text):6:3: an inner fact of note takes part from its block", error.message
+    # Column order, not the parent clause's: sheet comes first in mark.
+    cells = <<~DL
+      relation cell(row: symbol, col: symbol, sheet: symbol, color: symbol) lone per (row, col, sheet).
+      relation mark(sheet: symbol, row: symbol, col: symbol, tag: symbol) in cell(row, col, sheet).
+      cell(row: :r, col: :c, sheet: :s, color: :red) {
+        mark(row: :r, sheet: :s, tag: :bold).
+      }
+    DL
+    error = assert_raises(Strata::ProgramError) { Strata.program(text: cells) }
+    assert_equal "(text):4:3: an inner fact of mark takes sheet from its block", error.message
+  end
+
+  # A parser that raises at the 33rd nested block instead of recording
+  # the LimitError: the seeded failure of R46's precedence over it.
+  class EagerParser < Strata::Parser
+    private def limit(at, text) = raise(Strata::LimitError.new(text, at:))
+  end
+
+  def test_the_nesting_cases_catch_a_parser_that_raises_at_the_limit
+    kase = CASES.find { _1.title == "a parse error inside the 33rd nested block wins over the limit error" }
+    source = Strata::Source.from_text(kase.rules, name: "(text)")
+    assert_raises(Strata::ParseError) { Strata::Parser.parse([source], role: :rules) }
+    assert_raises(Strata::LimitError) { EagerParser.parse([source], role: :rules) }
+  end
+
   def test_trees_compare_without_their_locations
     assert_equal Strata.parse("a(x: 1).\n"), Strata.parse("\n\n   a( x:  1 ) .")
     refute_equal Strata.parse("a(x: 1).\n"), Strata.parse("a(x: 0x1).\n")

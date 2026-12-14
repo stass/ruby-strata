@@ -46,14 +46,34 @@ module Strata
       parsed.flatten(1)
     end
 
+    # A given block nested deeper than the parser accepts differs from
+    # every parsed statement, so it is refused without Syntax.bare, which
+    # recurses through the tree: its names hold text of their own that
+    # hid its braces from the parser.
     def verify(given, parsed)
-      index = (0...[given.size, parsed.size].max).find { Syntax.bare(given[_1]) != Syntax.bare(parsed[_1]) }
+      index = (0...[given.size, parsed.size].max).find do
+        too_deep?(given[_1]) || Syntax.bare(given[_1]) != Syntax.bare(parsed[_1])
+      end
       return unless index
 
       raise ProgramError.new("statement #{index + 1} of statements: prints to text of another meaning",
                              at: parsed[index]&.at, file: NAME)
     end
-    private_class_method :verify
+
+    # Whether the statement is a block with more than MAX_DEPTH blocks in
+    # its deepest chain, found by a loop over a stack of (node, depth).
+    def too_deep?(statement)
+      pending = [[statement, 1]]
+      until pending.empty?
+        node, depth = pending.pop
+        next unless node.is_a?(Syntax::Block)
+        return true if depth > Syntax::MAX_DEPTH
+
+        pending.concat(node.facts.map { [_1, depth + 1] })
+      end
+      false
+    end
+    private_class_method :verify, :too_deep?
     private_constant :KINDS
   end
 end

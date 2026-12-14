@@ -444,7 +444,7 @@ module StrataSpec
       expect: { error: :ProgramError, stage: :program }
     ),
     Case.new(
-      rule: :R21, title: "a block inside a block is a parse error",
+      rule: :R21, title: "a block inside a block nests, its inner facts taking from the nested head",
       rules: <<~'DL',
         relation entry(id: symbol).
         relation cite(entry: entry, line: integer).
@@ -455,7 +455,7 @@ module StrataSpec
           }
         }
       DL
-      expect: { error: :ParseError, stage: :program }
+      expect: { findings: [{ misfit: [:note, { line: :r1, text: "x" }], column: :line, at: [6, 5] }] }
     ),
     Case.new(
       rule: :R21, title: "a rule inside a block is a parse error",
