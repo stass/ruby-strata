@@ -94,15 +94,16 @@ module Strata
     # One expanded fact statement (docs/design-labels-blocks-and-text.md
     # section 1) as Facts checks it: the relation, the column and value of
     # each argument in written order, where its atom starts, and head, the
-    # index of the Stating of the block head immediately enclosing it in
-    # the list Facts#call is given, or nil for a statement in no block. A
-    # block head is a Stating like any other, before its inner facts.
+    # distance back (at least 1) in the expanded list from this Stating to
+    # that of the block head immediately enclosing it, or nil for a
+    # statement in no block. A block head is a Stating like any other,
+    # before its inner facts. A distance names the head within the
+    # statements of the one source both are in, so lists of the statements
+    # of separate sources concatenate into the list Facts#call maps.
     Stating = Data.define(:relation, :pairs, :at, :head)
 
     # The expanded statements of the facts and blocks among statements, in
     # text order, each block flattened in place by one loop over a stack.
-    # Given the statements of all the sources of one Facts#call, so a
-    # head's index names it among all of them.
     def self.of(statements)
       statements.each_with_object([]) do |statement, statings|
         case statement
@@ -114,11 +115,14 @@ module Strata
     end
 
     # Appends a block's expanded statements: its head, then each inner
-    # fact, a nested block's in its place.
+    # fact, a nested block's in its place. Each pending node carries the
+    # position of its head in statings, from which the node's distance
+    # back is measured when it is appended.
     def self.expand(block, statings)
       pending = [[block, nil]]
       until pending.empty?
-        node, head = pending.pop
+        node, position = pending.pop
+        head = position && (statings.size - position)
         case node
         in Syntax::Block[head: atom, facts:]
           statings << stating(atom, head)
@@ -137,10 +141,13 @@ module Strata
     end
 
     # The row of each Stating, in order: an inner fact's head comes before
-    # it, so its row is there when the inner fact takes from it.
+    # it, so its row is there, head rows back, when the inner fact takes
+    # from it. A head of 0 would wrongly name the first row; Facts.of and
+    # FactReader measure each distance from a position before the fact's,
+    # so none is.
     def call(statings)
       statings.each_with_object([]) do |stating, rows|
-        rows << (stating.head ? inner_row(stating, rows.fetch(stating.head)) : row(stating, stating.pairs))
+        rows << (stating.head ? inner_row(stating, rows.fetch(-stating.head)) : row(stating, stating.pairs))
       end.freeze
     end
 

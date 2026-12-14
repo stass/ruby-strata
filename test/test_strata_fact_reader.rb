@@ -8,9 +8,10 @@
 # Parser and Facts give, and wherever the reader reads a source it reads
 # what Parser does. Its seeded failures: a reader that lets a minus
 # stand apart from its integer, and one that reads blocks nested past
-# R59's limit; beside them, a reader numbering each source's heads in a
-# list of its own. The generator's seed is printed with every failure;
-# STRATA_SEED repeats a run.
+# R59's limit; beside them, a reader that names a head by its position
+# from the front of its source's list instead of its distance back. The
+# generator's seed is printed with every failure; STRATA_SEED repeats a
+# run.
 
 require "minitest/autorun"
 require_relative "../lib/strata"
@@ -94,7 +95,7 @@ class StrataFactReaderTest < Minitest::Test
         elsif !open.empty? && accept(CLOSE_BRACE)
           open.pop
         else
-          @statings << atom(open.last)
+          @statings << atom(open.last && (@statings.size - open.last))
           next if accept(DOT)
 
           expect(OPEN_BRACE)
@@ -104,14 +105,13 @@ class StrataFactReaderTest < Minitest::Test
     end
   end
 
-  # A reader that numbers each source's heads in a list of its own and
-  # concatenates the lists, so a later source's index names a head of an
-  # earlier one.
-  class LocalReader < Strata::FactReader
-    def self.read(sources)
-      lists = sources.map { |source| [].tap { return nil unless new(source, _1).read } }
-      lists.flatten(1)
-    end
+  # A reader that names an inner fact's head by its position from the
+  # front of the source's list, measuring from the wrong end: the
+  # distance back subtracted from the fact's own position.
+  class FrontReader < Strata::FactReader
+    private
+
+    def atom(head) = super(head && (@statings.size - head))
   end
 
   # The seeded failure of the depth limit: a 33-deep source, which
@@ -127,14 +127,22 @@ class StrataFactReaderTest < Minitest::Test
   end
 
   # R21, R22: each source's inner facts take from heads of that source,
-  # though one list holds every source's statements.
+  # and a list of one source's statements means the same wherever it sits
+  # in the list Facts#call maps, so per-source lists concatenate, from
+  # the reader and from Parser alike. The seeded failure: a reader
+  # naming a head by its position from the front of its source's list,
+  # which gives the second source's r the first source's p.
   def test_a_later_source_takes_from_its_own_heads
     sources = [source("p(a: :a, b: 1, c: \"x\") { r(x: 1, w: 0). }\n"), source("p(a: :b, b: 2, c: \"y\") { r(x: 2, w: 0). }\n", order: 1)]
-    rows = lambda do |reader|
-      Strata::Facts.new(PROGRAM.relations).call(reader.read(sources)).select { _1.relation == :r }.map(&:values)
-    end
-    assert_equal [[1, :a, 0], [2, :b, 0]], rows.call(Strata::FactReader)
-    assert_equal [[1, :a, 0], [2, :a, 0]], rows.call(LocalReader)
+    rows = ->(statings) { Strata::Facts.new(PROGRAM.relations).call(statings).select { _1.relation == :r }.map(&:values) }
+    expected = [[1, :a, 0], [2, :b, 0]]
+    assert_equal expected, rows.call(Strata::FactReader.read(sources))
+    assert_equal expected, rows.call(sources.flat_map { Strata::Facts.of(Strata::Parser.parse([_1], role: :facts)) })
+    assert_equal [[1, :a, 0], [2, :a, 0]], rows.call(FrontReader.read(sources))
+    assert_nil disagreement(sources)
+    refute_nil disagreement(sources, reader: FrontReader)
+    caught = random_cases(RUNS).count { |_, random_sources| disagreement(random_sources, reader: FrontReader) }
+    assert_operator caught, :>=, 1, "STRATA_SEED=#{SEED}"
   end
 
   def test_a_database_reads_plain_and_malformed_sources_alike

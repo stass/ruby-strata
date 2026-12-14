@@ -58,42 +58,47 @@ module Strata
       Facts.new(relations).call(read(sources) || Facts.of(Parser.parse(sources, role: :facts)))
 
     # The expanded statements of the sources in order (Facts::Stating), or
-    # nil if one of them holds anything but plain facts and blocks. Every
-    # source's reader appends to the one list, so a head's index names it
-    # among all the sources' statements (Facts#call).
+    # nil if one of them holds anything but plain facts and blocks. Each
+    # source's reader builds a list of its own; a head's distance is
+    # within its source, so the lists concatenate (Facts#call). Reading
+    # stops at the first source unread.
     def self.read(sources)
-      statings = []
-      statings if sources.all? { new(_1, statings).read }
+      sources.each_with_object([]) do |source, statings|
+        read = new(source).read
+        return nil unless read
+
+        statings.concat(read)
+      end
     end
 
     private_class_method :new
 
-    def initialize(source, statings)
-      super(source)
-      @statings = statings
+    def initialize(source)
+      super
+      @statings = []
     end
 
-    # Appends the source's expanded statements and says whether it read
-    # them all; false when the source is to go to Parser, which is so
-    # three ways: the reader meets what it does not read and throws
-    # :unread, a literal is malformed and the Lexer's helper raises
-    # ParseError, or a string is too long and the helper records a
-    # LimitError. What it appended is then never used.
+    # The source's expanded statements, or nil when the source is to go to
+    # Parser, which is so three ways: the reader meets what it does not
+    # read and throws :unread, a literal is malformed and the Lexer's
+    # helper raises ParseError, or a string is too long and the helper
+    # records a LimitError.
     def read
-      catch(:unread) { statements } && !limit_error
+      @statings if catch(:unread) { statements } && !limit_error
     rescue ParseError
-      false
+      nil
     end
 
     private
 
     def unread = throw(:unread, false)
 
-    # One loop over the stack of the open blocks, each the index of its
-    # head, as Parser#block reads them: an atom is a fact under the
-    # innermost open head, a `{` after it opens its block, a `}` closes
-    # the innermost. A block opened under MAX_DEPTH others, a source
-    # ending inside a block and a stray `}` all go to Parser.
+    # One loop over the stack of the open blocks, each the position of its
+    # head in @statings, as Parser#block reads them: an atom is a fact
+    # under the innermost open head, its distance back to that head
+    # measured as it is appended, a `{` after it opens its block, a `}`
+    # closes the innermost. A block opened under MAX_DEPTH others, a
+    # source ending inside a block and a stray `}` all go to Parser.
     def statements
       open = []
       loop do
@@ -105,7 +110,7 @@ module Strata
         elsif !open.empty? && accept(CLOSE_BRACE)
           open.pop
         else
-          @statings << atom(open.last)
+          @statings << atom(open.last && (@statings.size - open.last))
           next if accept(DOT)
 
           expect(OPEN_BRACE)

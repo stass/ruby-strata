@@ -760,7 +760,7 @@ in one place, the parser:
 | `Parser#block` | one loop over a stack of open blocks: an inner head followed by `{` pushes, `}` pops and appends the finished block to the one below | records the `LimitError` when a 33rd block opens and reads on to the end of the source |
 | `FactReader#statements` | one loop over a stack of open heads, emitting each fact as it is read | gives up (`unread`) when a 33rd opens, so `Parser` reads the source and raises |
 | `Syntax.print`, which `Syntax::Block#to_s` and `Statements.source` use | one loop over a stack of what is still to write, each a node or the mark of a closing brace with its depth: a block pushes its closing mark, then its inner facts above it, so its brace is written after them; each line is indented two spaces per enclosing block, at most 64 | none: the parser of the printed text checks it |
-| `Facts.of`, `Facts#call` | `Facts.of` flattens the tree into the expanded statements, each `Stating` naming its enclosing head by its index in the one list of all the sources' statements (section 6.5); `Facts#call` is one pass over that list, each head's row computed before its inner facts' | none: the parser has bounded the tree |
+| `Facts.of`, `Facts#call` | `Facts.of` flattens the tree into the expanded statements, each `Stating` naming its enclosing head by how many statements back it is (section 6.5); `Facts#call` is one pass over that list, each head's row computed before its inner facts' | none: the parser has bounded the tree |
 
 **The printed size.** The printer indents a line two spaces for each
 block around it up to 32 blocks, the deepest an accepted source holds
@@ -884,8 +884,8 @@ Unchanged, and why:
 * **R61.** `Strata.dump` stays flat.
 * **R64's reading of blocks** (its stage list gains R59, above). An
   edit from text reads blocks with the same reader, so it nests with no
-  rule of its own; its texts share one list of expanded statements
-  (section 6.5). A head is a fact statement there too:
+  rule of its own; each text's inner facts take from the heads of that
+  text (section 6.5). A head is a fact statement there too:
   wrapping new inner facts in a head the database already states
   raises the `RowError` "an edit adding a row already stated changes
   nothing" at the head, where the same text as a facts source gives a
@@ -917,21 +917,23 @@ fact, or is written flat.
   `ProgramError`, as `Statements.source` does for a stray statement.
 * `Parser#block` and `FactReader#statements` read an inner head followed by
   `{` as a nested block, with the stacks and the limit of section 6.3.
-* `Stating` loses `inner` and gains `head`, the index of the enclosing
-  head's Stating, nil at the top. The index is into the one list a
-  single `Facts#call` maps: every expanded statement of the rules
-  sources of a program, of the facts sources of a database, or of the
-  texts of one edit, in source order and then text order. Rows a
-  program already states are not in a database's list, so they offset
-  no index. `Facts.of` builds that list from the parsed statements of all
-  the sources at once; `FactReader.read` passes one list to the reader
-  of each source, which appends to it and records each head's index in
-  it, instead of building a list for each source and concatenating
-  them. An index local to one source would name, in a later source, a
-  head of the first: a `port` under `unit(name: :b)` in the second
-  source would take `:a` from a `unit(name: :a)` heading the first.
-  `Facts#call` maps the list in order, so each head's row exists when
-  its inner facts need it.
+* `Stating` loses `inner` and gains `head`, the distance back from the
+  inner fact to the enclosing head's Stating in the list of expanded
+  statements, at least 1, nil at the top. A block lies within one
+  source, so a distance never leaves the statements of its source, and
+  a list of one source's statements means the same wherever it sits:
+  the list a single `Facts#call` maps (every expanded statement of the
+  rules sources of a program, of the facts sources of a database, or
+  of the texts of one edit, in source order and then text order) is
+  the concatenation of per-source lists, correct by construction.
+  `Facts.of` builds it from the parsed statements of all the sources;
+  `FactReader.read` has each source's reader build a list of its own
+  and concatenates them. A position counted from the front of a list
+  would hold only for a list that starts where `Facts#call`'s does,
+  which every producer would have to arrange by sharing one list.
+  `Facts#call` maps the list in order and finds a head's row the
+  distance back among the rows mapped so far, so each head's row exists
+  when its inner facts need it.
 * `Facts#inner_row` takes the enclosing head's row: the parent clause's
   columns when `relation(stating).parent&.relation` is the head's
   relation, matched in the clause's order to the head's first values;
@@ -992,9 +994,13 @@ R59, R63 and R64:
   the `port` rows `(:x, :a, 1)` and `(:y, :b, 2)`, no finding; the
   same two texts as one edit, `db.with(text: [t1, t2], name: ["one",
   "two"])`, of a database that states neither unit: the same rows
-  added. Their seeded failure is a reader that numbers heads within
-  each source and concatenates the lists, which gives `:y` the unit
-  `:a`;
+  added. The fact reader's test also reads each source into a list of
+  its own, by the reader and by `Parser` and `Facts.of`, and maps the
+  concatenation to the same rows. Its seeded failure is a reader that
+  names a head by its position from the front of its source's list
+  instead of its distance back, which gives the second source's inner
+  fact the first source's head and which the reader agreement test
+  reports on this case and on random ones;
 * an edit from text named `more` with 33 nested heads, a `LimitError`
   located in `more` at the 33rd head; the same with a `ParseError`
   after it, the `ParseError`;
