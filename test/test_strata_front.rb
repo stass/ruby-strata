@@ -11,6 +11,43 @@ require_relative "../lib/strata"
 CASE_FILES = Dir[File.join(__dir__, "spec", "cases_*.rb")].sort.freeze unless defined?(CASE_FILES)
 CASE_FILES.each { require _1 }
 
+# Test-only lexers, each folding R8's folded text block wrongly in one
+# way: the seeded failures of the folded-block spec cases.
+module StrataWrongFolds
+  # Trims a folded line's trailing whitespace only.
+  class TrailingTrim < Strata::Lexer
+    private
+
+    def fold(lines, indentation:) = lines.map { |line, line_number| unindent(line, indentation:, line_number:).rstrip }.join(" ")
+  end
+
+  # Trims a folded line before checking it, leaving no indentation to check.
+  class TrimFirst < Strata::Lexer
+    private
+
+    def fold(lines, indentation:) = lines.map { |line, line_number| unindent(line.strip, indentation: "", line_number:) }.join(" ")
+  end
+
+  # Checks the size of each joined literal instead of the joined value:
+  # Lexer#string with its one size check moved into the loop.
+  class SizeEach < Strata::Lexer
+    private
+
+    def string
+      text = +""
+      loop do
+        before = text.bytesize
+        @scanner.check(TRIPLE_QUOTE) ? text_block(text) : quoted(text)
+        @limit_error ||= Strata::LimitError.new("string too long", at: token_at) if text.bytesize - before > STRING_LIMIT
+        break unless @scanner.check(JOINED)
+
+        skip_trivia
+      end
+      text.freeze
+    end
+  end
+end
+
 # The front end of Strata (docs/design.md section 7.1): source text
 # to a checked, stratified Program. The spec cases test the language; this
 # file tests the front end's own properties: the tree prints back to text
@@ -36,6 +73,28 @@ class TestStrataFront < Minitest::Test
     "printed text does not parse: #{e.message}"
   end
 
+  # What a lexer reads from a source: its string tokens' values, or the
+  # error it meets, as a spec case's expectation for a one-string source
+  # is written by lexed_expectation.
+  def lexed(text, lexer:)
+    reader = lexer.new(Strata::Source.new(name: "(text)", text:, order: 0))
+    strings = []
+    until (token = reader.take).kind == :end
+      strings << token.value if token.kind == :string
+    end
+    reader.limit_error ? [:LimitError] : [:strings, strings]
+  rescue Strata::ParseError => e
+    [:ParseError, [e.location.line, e.location.column]]
+  end
+
+  def lexed_expectation(expect)
+    case expect
+    in { rows: { a: [{ x: }] } } then [:strings, [x]]
+    in { error: :LimitError } then [:LimitError]
+    in { error: :ParseError, at: } then [:ParseError, at]
+    end
+  end
+
   def parses?(text)
     Strata.parse(text)
     true
@@ -55,6 +114,22 @@ class TestStrataFront < Minitest::Test
     assert_nil round_trip_problem(text)
     decimal = ->(tree) { PRINT.call(tree).gsub(/0x(\h+)/) { Regexp.last_match(1).to_i(16).to_s } }
     refute_nil round_trip_problem(text, printer: decimal)
+  end
+
+  # R8: each folded-block case the design pairs with a wrong fold meets
+  # its expectation under the lexer and misses it under that fold.
+  def test_the_folded_block_cases_catch_a_wrong_fold
+    {
+      "a folded block trims further indentation and trailing spaces and tabs and keeps inner runs of spaces" =>
+        StrataWrongFolds::TrailingTrim,
+      "a folded block checks the indentation before trimming, so spaces do not match a tab" => StrataWrongFolds::TrimFirst,
+      "the 65,536-byte limit counts a folded block joined with a quoted literal" => StrataWrongFolds::SizeEach
+    }.each do |title, wrong|
+      kase = CASES.find { _1.title == title }
+      wanted = lexed_expectation(kase.expect)
+      assert_equal wanted, lexed(kase.rules, lexer: Strata::Lexer), title
+      refute_equal wanted, lexed(kase.rules, lexer: wrong), title
+    end
   end
 
   def test_trees_compare_without_their_locations

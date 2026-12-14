@@ -67,6 +67,15 @@ class StrataDumpTest < Minitest::Test
     assert_raises(Strata::ValueError) { Strata.dump([Data.define(:a).new(a: 1)]) }
   end
 
+  # R8, R61: a value read from a folded block dumps quoted, and the dump
+  # reads back to the same row.
+  def test_a_folded_value_dumps_quoted_and_reads_back
+    rows = PROGRAM.database(text: "note(text: \"\"\">\n  say \"hi\"\t\\\n    then go\n  \"\"\").\n").rows(:note).to_a
+    assert_equal ["say \"hi\"\t\\ then go"], rows.map(&:text)
+    assert_equal %(note(text: "say \\"hi\\"\\t\\\\ then go").\n), Strata.dump(rows)
+    assert_nil round_trip_problem(rows)
+  end
+
   def test_parsing_a_dump_gives_the_rows_back
     problems = Array.new(RUNS) { SEED + _1 }.filter_map { |seed| round_trip_problem(rows(seed))&.then { "seed #{seed}: #{_1}" } }
     assert_empty problems, "STRATA_SEED=#{SEED}\n#{problems.first(5).join("\n")}"

@@ -121,11 +121,19 @@ that differs; and a control character in a body line other than tab and
 carriage return, as in quotes, at that character. A text block with no
 closing line raises `ParseError` at its opening `"""`.
 
+A text block opened with `""">` instead of `"""` is *folded*. Its body
+is read and checked as a text block's is; its value is the body lines,
+each without the indentation and then without its leading and trailing
+whitespace (R3), joined by single spaces. Only spaces and tabs may
+follow `""">` on its line. A body line that is empty once trimmed raises
+`ParseError` located at its line, column 1. A folded block with no body
+line is `""`.
+
 String literals, text blocks among them, separated only by whitespace
 and comments are one string, their texts joined, so prose can span
-lines. A string value, after indentation is removed and literals are
-joined, is at most 65,536 bytes in UTF-8; a longer literal raises
-`LimitError`.
+lines. A string value, after indentation is removed, folded blocks are
+folded and literals are joined, is at most 65,536 bytes in UTF-8; a
+longer literal raises `LimitError`.
 
 **R9. Punctuation and statements.** The other tokens are `(` `)` `{` `}`
 `,` `.` `..` `=` `!=` `<` `<=` `>` `>=` `+` `-` `*` `/`; the longest
@@ -1247,3 +1255,12 @@ so the owner can check each one.
     relations itself keeps the list of those it owns in its own
     configuration and checks its writes against it
     (docs/design-labels-blocks-and-text.md section 7.2).
+38. A folded block (R8) is a raw text block whose lines are trimmed and
+    joined by spaces, so every rule about a body holds for it unchanged.
+    It is marked `""">` because text after an opening `"""` is a
+    `ParseError`, so no program that parses changes meaning, while
+    `>"""` would make a new token that changes how `s >"""` reads in a
+    body (R9). An empty line is refused rather than given a meaning,
+    since in prose it marks a paragraph break, which a folded value
+    cannot hold; prose with paragraphs uses the raw block
+    (docs/design-labels-blocks-and-text.md section 3).

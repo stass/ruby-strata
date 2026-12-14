@@ -186,13 +186,13 @@ its lines with line feeds.
 
 ### 3.2 What the code does
 
-`Lexer#string` (`lib/strata/lexer.rb:211-223`) reads a text block with
-`text_block` (lines 246-260): only spaces and tabs may follow the
-opening `"""` on its line (lines 249-254), the body lines are read up
-to the closing line with one carriage return before each line feed
-removed (`body_line`, lines 274-280), each is checked and loses the
-closing line's indentation (`unindent`, lines 285-296), and they are
-joined by `"\n"` (line 259). `FactReader` is a `Lexer`
+`Lexer#string` (`lib/strata/lexer.rb`) reads a text block with
+`text_block`: only spaces and tabs may follow the opening `"""` on its
+line, the body lines are read up to the closing line with one carriage
+return before each line feed removed (`body_line`), each is checked and
+loses the closing line's indentation (`unindent`), and a raw block's
+lines are joined by `"\n"` (`raw`), a folded block's trimmed and joined
+by spaces (`fold`). `FactReader` is a `Lexer`
 (`lib/strata/fact_reader.rb:40`) and reads strings with the same
 method, so a facts source, a rules source and an edit from text read
 text blocks by one piece of code.
@@ -202,8 +202,9 @@ text blocks by one piece of code.
 The folded value is a function of the body lines a text block already
 reads. Every rule about the body (indentation, control characters, no
 `"""` inside, the closing line) applies unchanged, because the body is
-read and checked exactly as a raw block's is; only the final join
-differs. Checking comes before trimming: each line is checked against
+read and checked exactly as a raw block's is; only what is made of the
+checked lines differs: each is trimmed, one left empty is refused, and
+they are joined by spaces. Checking comes before trimming: each line is checked against
 the closing line's indentation, character by character, as it stands,
 and only a line that passes is trimmed. So a line indented with spaces
 where the closing line has a tab fails at its first differing

@@ -211,6 +211,16 @@ class StrataEditTest < Minitest::Test
     assert error.message.start_with?("two:2:2: an edit adding a row already stated changes nothing")
   end
 
+  # R8, R64: a folded block in an edit's text is read as in any source,
+  # and its empty line is located in the name the edit gives.
+  def test_an_empty_line_in_a_folded_block_of_an_edit_is_located_in_its_name
+    db = Strata.program(text: "relation note(text: string).\n").database
+    assert_equal ["a b"], db.with(text: "note(text: \"\"\">\n  a\n  b\n  \"\"\").\n").rows(:note).map(&:text)
+    error = assert_raises(Strata::ParseError) { db.with(text: "note(text: \"\"\">\n  a\n\n  b\n  \"\"\").\n", name: "notes") }
+    assert_equal ["notes", 3, 1], error.location.to_h.values_at(:file, :line, :column)
+    assert error.message.start_with?("notes:3:1: ")
+  end
+
   def test_a_text_stating_no_row_is_refused_by_name_with_no_line
     error = assert_raises(Strata::RowError) { database.with(text: ["r(x: 2).\n", "# nothing\n"], name: %w[a b]) }
     assert_nil error.location

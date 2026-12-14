@@ -73,10 +73,12 @@ module Strata
     SYMBOL = /:#{SYMBOL_NAME}/
     COLON = /:/
     QUOTE = /"/
-    # A text block's delimiter, the indentation before a closing one, one
-    # source line up to its line feed, a line of spaces and tabs only, and
-    # the first character that is neither (R8).
+    # A text block's delimiter, the mark that touches an opening one to
+    # fold the block, the indentation before a closing one, one source
+    # line up to its line feed, a line of spaces and tabs only, and the
+    # first character that is neither (R8).
     TRIPLE_QUOTE = /"""/
+    FOLD_MARK = />/
     CLOSING_INDENT = /[ \t]*(?=""")/
     LINE = /[^\n]*/
     BLANK_LINE = /\A[ \t]*\z/
@@ -240,12 +242,13 @@ module Strata
 
     # One text block, from its opening """ to just past its closing one,
     # appended to text: its body lines, each without the closing line's
-    # indentation, joined by line feeds (R8). Lines are read as the line
-    # count reaches them, and checked once the closing line has said what
-    # each must begin with.
+    # indentation, joined by line feeds, or folded when """> opens it
+    # (R8). Lines are read as the line count reaches them, and checked
+    # once the closing line has said what each must begin with.
     def text_block(text)
       opening = location
       @scanner.skip(TRIPLE_QUOTE)
+      folded = @scanner.skip(FOLD_MARK)
       rest_start = @scanner.pos
       if (junk = @scanner.scan(LINE).delete_suffix("\r").index(NOT_BLANK))
         # Only spaces and tabs come before junk, so its character index is
@@ -255,8 +258,26 @@ module Strata
       lines = []
       lines << body_line until (indentation = find_closing(opening))
       @scanner.skip(TRIPLE_QUOTE)
-      body = lines.map { |line, line_number| unindent(line, indentation:, line_number:) }
-      text << body.join("\n") if text.bytesize <= STRING_LIMIT
+      value = folded ? fold(lines, indentation:) : raw(lines, indentation:)
+      text << value if text.bytesize <= STRING_LIMIT
+    end
+
+    # A raw block's value: its body lines, each checked and unindented,
+    # joined by line feeds.
+    def raw(lines, indentation:) = lines.map { |line, line_number| unindent(line, indentation:, line_number:) }.join("\n")
+
+    # A folded block's value: each body line checked and unindented as a
+    # raw block's is, only then trimmed of whitespace (R3), and the lines
+    # joined by single spaces. A line left empty raises ParseError at its
+    # column 1. strip's whitespace beyond R3's (NUL, vertical tab, form
+    # feed) cannot be there: unindent has refused those characters.
+    def fold(lines, indentation:)
+      lines.map do |line, line_number|
+        trimmed = unindent(line, indentation:, line_number:).strip
+        raise ParseError.new("empty line in a folded text block", at: place(line_number, 1)) if trimmed.empty?
+
+        trimmed
+      end.join(" ")
     end
 
     # Moves to the next line of a text block, whose opening """ is at

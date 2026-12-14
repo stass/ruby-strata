@@ -455,6 +455,126 @@ module StrataSpec
       rules: "relation a(x: string).\na(x: \"\"\"\n#{'y' * 32_768}\n#{'y' * 32_768}\n\"\"\").\n",
       expect: { error: :LimitError, stage: :program }
     ),
+    Case.new(
+      rule: :R8, title: "a folded block joins its lines by single spaces, a quote, a backslash and a hash standing for themselves",
+      rules: <<~'DL',
+        relation a(x: string).
+        a(x: """>
+            Copy the "old" file # first,
+            then run the tool
+            with \ as its separator.
+            """).
+      DL
+      expect: { rows: { a: [{ x: "Copy the \"old\" file # first, then run the tool with \\ as its separator." }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "a folded block trims further indentation and trailing spaces and tabs and keeps inner runs of spaces",
+      rules: "relation a(x: string).\na(x: \"\"\">\n  one  two \t\n      three\t \n  \"\"\").\n",
+      expect: { rows: { a: [{ x: "one  two three" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "a folded block in a CRLF source keeps an inner tab and carriage return and trims a trailing one",
+      rules: "relation a(x: string).\r\na(x: \"\"\">\r\n\tone\t\rtwo\r\n\tthree\r\r\n\tfour\r\n\t\"\"\").\r\n",
+      expect: { rows: { a: [{ x: "one\t\rtwo three four" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "a folded block with no body is the empty string",
+      rules: "relation a(x: string).\na(x: \"\"\">\n    \"\"\").\n",
+      expect: { rows: { a: [{ x: "" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "an empty line in a folded block is a parse error at its column 1",
+      rules: "relation a(x: string).\na(x: \"\"\">\n  one\n\n  two\n  \"\"\").\n",
+      expect: { error: :ParseError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R8, title: "a line of spaces only in a folded block is a parse error at its column 1",
+      rules: "relation a(x: string).\na(x: \"\"\">\n  one\n     \n  two\n  \"\"\").\n",
+      expect: { error: :ParseError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R8, title: "a folded line whose rest after the indentation is whitespace is a parse error at its column 1",
+      rules: "relation a(x: string).\na(x: \"\"\">\n  one\n  \r \t\n  two\n  \"\"\").\n",
+      expect: { error: :ParseError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R8, title: "an empty line just before a folded block's closing line is a parse error at its column 1",
+      rules: "relation a(x: string).\na(x: \"\"\">\n  one\n\n  \"\"\").\n",
+      expect: { error: :ParseError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R8, title: "a folded block of one line is that line trimmed",
+      rules: "relation a(x: string).\na(x: \"\"\">  \t\n     one line \n   \"\"\").\n",
+      expect: { rows: { a: [{ x: "one line" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "text after the opening of a folded block is a parse error at that text",
+      rules: "relation a(x: string).\na(x: \"\"\">  one\n  \"\"\").\n",
+      expect: { error: :ParseError, stage: :program, at: [2, 12] }
+    ),
+    Case.new(
+      rule: :R8, title: "a fold marker apart from its triple quote is text after the opening",
+      rules: "relation a(x: string).\na(x: \"\"\" >\n  one\n  \"\"\").\n",
+      expect: { error: :ParseError, stage: :program, at: [2, 10] }
+    ),
+    Case.new(
+      rule: :R8, title: "a folded line indented less than the closing quote is a parse error at the first difference",
+      rules: "relation a(x: string).\na(x: \"\"\">\n    ok\n  short\n    \"\"\").\n",
+      expect: { error: :ParseError, stage: :program, at: [4, 3] }
+    ),
+    Case.new(
+      rule: :R8, title: "a folded block checks the indentation before trimming, so spaces do not match a tab",
+      rules: "relation a(x: string).\na(x: \"\"\">\n\tok\n    spaces\n\t\"\"\").\n",
+      expect: { error: :ParseError, stage: :program, at: [4, 1] }
+    ),
+    Case.new(
+      rule: :R8, title: "a folded block joins with a quoted literal and a raw text block",
+      rules: <<~'DL',
+        relation a(x: string).
+        a(x: "<" """>
+          one
+          two
+          """ # between
+          """
+          three
+          four
+          """ ">").
+      DL
+      expect: { rows: { a: [{ x: "<one twothree\nfour>" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "a folded block reads the same in a facts source and in an edit from text",
+      rules: "relation a(k: symbol, x: string).\n",
+      facts: ["a(k: :one, x: \"\"\">\n    line \\ one\n    goes on\n    \"\"\").\n"],
+      edits: [[:with, { text: "a(k: :two, x: \"\"\">\n  b\n    c\n  \"\"\").\n" }]],
+      expect: { rows: { a: [{ k: :one, x: "line \\ one goes on" }, { k: :two, x: "b c" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "an empty line in a folded block of an edit from text is a parse error at its column 1",
+      rules: "relation a(k: symbol, x: string).\n",
+      edits: [[:with, { text: "a(k: :two, x: \"\"\">\n  b\n\n  c\n  \"\"\").\n", name: "notes" }]],
+      expect: { error: :ParseError, stage: :edit, at: [3, 1] }
+    ),
+    Case.new(
+      rule: :R8, title: "the 65,536-byte limit counts a folded block after folding",
+      rules: "relation a(x: string).\na(x: \"\"\">\n    #{'y' * 32_767}  \n    #{'y' * 32_768}\n    \"\"\").\n",
+      expect: { rows: { a: [{ x: "#{'y' * 32_767} #{'y' * 32_768}" }] } }
+    ),
+    Case.new(
+      rule: :R8, title: "a folded block over 65,536 bytes after folding is a limit error",
+      rules: "relation a(x: string).\na(x: \"\"\">\n#{'y' * 32_768}\n#{'y' * 32_768}\n\"\"\").\n",
+      expect: { error: :LimitError, stage: :program }
+    ),
+    Case.new(
+      rule: :R8, title: "the 65,536-byte limit counts a folded block joined with a quoted literal",
+      rules: "relation a(x: string).\na(x: \"\"\">\n  #{'y' * 32_764}\n  #{'y' * 32_765}\n  \"\"\" \"1234567\").\n",
+      expect: { error: :LimitError, stage: :program }
+    ),
+    Case.new(
+      rule: :R8, title: "a folded value dumps as a quoted string",
+      rules: "relation a(x: string).\na(x: \"\"\">\n  a\t\"b\"\rc\n  \\ d\n  \"\"\").\n",
+      expect: { dump: { relation: :a, text: "a(x: \"a\\t\\\"b\\\"\\rc \\\\ d\").\n" } }
+    ),
 
     Case.new(
       rule: :R9, title: "two dots form one token between interval bounds",

@@ -162,6 +162,20 @@ module StrataSpec
       expect: { rows: { joined: [{ s: "x\"\\y" }] } }
     ),
     Case.new(
+      rule: :R65, title: "a separator may be a folded text block",
+      rules: <<~'DL',
+        relation word(w: string).
+        relation joined(s: string).
+        word(w: "y").
+        word(w: "x").
+        joined(s:) if s = join(w, """>
+            ;
+            or
+            """) { word(w:) }.
+      DL
+      expect: { rows: { joined: [{ s: "x; ory" }] } }
+    ),
+    Case.new(
       rule: :R65, title: "a join of exactly 65,536 bytes, its separator counted, is derived",
       rules: "relation part(w: string).\nrelation n(len: integer).\n" \
              "part(w: \"#{'y' * 32_767}\").\npart(w: \"#{SHORT_PART}\").\n" \

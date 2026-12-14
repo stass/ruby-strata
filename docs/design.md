@@ -218,7 +218,9 @@ Every relation a program names is declared exactly once.
 then letters, digits and underscores (`:hasOwnProperty`); a string is
 `"text"`, valid UTF-8, with adjacent literals joined so prose can span lines, or a text block
 between `"""` lines, raw and with its closing line's indentation removed,
-for a paragraph of prose that holds quotes and backslashes (R8); an
+for a paragraph of prose that holds quotes and backslashes, or folded
+into one line, its lines trimmed and joined by spaces, when `""">`
+opens it, for prose that must hold no line feed (R8); an
 integer is decimal,
 `0x`, `0o` or `0b`, exact, of magnitude below 2^64 (section 11, decision
 2). There is no null.
@@ -1135,10 +1137,16 @@ least-indented-line rule
    makes every line a candidate; indentation compares character by
    character, so a tab and spaces never pass for each other without a
    tab-width rule. The block has no escapes at all, so a body cannot hold
-   `"""`: prose that needs one joins a quoted literal (`"\"\"\""`). Left
-   out because no user needs them: escapes and line continuation inside
-   a block, a delimiter of more quotes, trimming trailing spaces, and
-   writing blocks when dumping, since a dump is read by programs.
+   `"""`: prose that needs one joins a quoted literal (`"\"\"\""`).
+   Prose that must hold no line feed, such as a Markdown table cell, is
+   a folded block, opened with `""">`: the same body, read and checked
+   the same way, each line then trimmed and the lines joined by single
+   spaces; an empty line, a paragraph break the value cannot hold, is
+   refused (docs/design-labels-blocks-and-text.md section 3). Left out
+   because no user needs them: escapes and line continuation inside a
+   block, a delimiter of more quotes, trimming trailing spaces of a raw
+   block, and writing blocks when dumping, since a dump is read by
+   programs.
 
 ## 12. Risks
 
