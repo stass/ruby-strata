@@ -632,10 +632,13 @@ specified.
 ## 10. Constraints
 
 **R47. Constraint form.** `forbid label if body.` states that the body
-never holds. The label is a name; two constraints with one label, or a
-label that is also a relation's name, raise `ProgramError`. The body is a
-rule body (R24 to R43); its variables may occur once (R27) but must be
-bound (R28).
+never holds. The label is a name, which the constraint's `Violation`
+findings carry. Any number of constraints, in one rules source or
+several, may carry one label; each is a constraint of its own,
+evaluated, skipped and reported on its own, and their findings are told
+apart by their locations (R51). A label that is also a relation's name raises
+`ProgramError`. The body is a rule body (R24 to R43); its variables
+may occur once (R27) but must be bound (R28).
 
 **R48. Violations.** A constraint's variables are those of its body
 outside aggregate braces, in order of first appearance. For each
@@ -667,10 +670,11 @@ lies in another node that is unclean is skipped (R44). The relations of
 one node are not skipped for each other: a relation in the node of its
 domain or parent is checked in full beside it, whatever that one's
 findings. A constraint that depends on an unclean or skipped node is
-skipped. `Report#skipped` lists the names of the
-skipped relations and constraint labels as symbols, ordered by R11. An
-unclean node that did not fail is itself evaluated and checked in full;
-a failed one reports only its `Failure` (R40).
+skipped. `Report#skipped` lists the names of the skipped relations and
+constraint labels as symbols, each once, ordered by R11: a label is
+listed when at least one constraint carrying it is skipped. An unclean
+node that did not fail is itself evaluated and checked in full; a
+failed one reports only its `Failure` (R40).
 
 **R51. Locations.** A finding's location is: for `Misfit` and `Dangling`
 of a stated row, its first statement; of a row only derived, the head of
@@ -1010,8 +1014,8 @@ The spec cases live in `test/spec/`: `case.rb` defines
 `StrataSpec::Case` and documents the format, and each `cases_*.rb` file
 defines one frozen array `StrataSpec::<NAME>_CASES` covering a group of
 sections of this reference. A case holds the rule tag it tests, a title,
-the rules source text, any facts sources, edits, a query, limits, and one
-expected outcome: the rows of named relations, the complete ordered list
+the rules source text (or the texts of several rules sources, in order),
+any facts sources, edits, a query, limits, and one expected outcome: the rows of named relations, the complete ordered list
 of findings with the skipped names, an error class with its stage, a
 query's answers, or the text `Strata.dump` writes. A source is written as
 a single-quoted heredoc where it can be, so its backslashes and `#`
@@ -1083,6 +1087,11 @@ so the owner can check each one.
     values (R48); its `rows` come from the least matching combination.
 13. Constraint labels may not equal a relation name (R47), so
     `Report#skipped` can list both kinds of name in one list (R50).
+    Several constraints may share a label, so a copied `forbid` whose
+    label was not renamed is not refused, as two rules with one head
+    are not; each is still checked on its own, and a violation it finds
+    is located at its own `forbid` (docs/design-labels-blocks-and-text.md
+    section 2.3).
 14. A skipped node reports nothing but `Restated` (R50), and a failed node
     reports nothing else (R40); `Restated` belongs to the statements, so
     it is always reported.
@@ -1228,3 +1237,13 @@ so the owner can check each one.
     variable never loses the line of an empty list. A result over
     65,536 bytes fails as `cat` does, its operand the size it would
     have (docs/design-join-and-named-edits.md section 3).
+37. No declaration marks a relation as one that only the rules, or a
+    tool, may state: a facts source and an edit may state a row of any
+    relation (R23), so the two obey one rule, and negative tests add
+    rows to relations the rules state, which such a mark would forbid.
+    Which file may state which row is a tool's policy, and one relation
+    may be a facts file's in one project and a tool's in another, so a
+    declaration cannot carry the answer; a tool that writes some
+    relations itself keeps the list of those it owns in its own
+    configuration and checks its writes against it
+    (docs/design-labels-blocks-and-text.md section 7.2).

@@ -11,7 +11,8 @@
 #
 #   rule:    the reference rule it tests, a Symbol such as :R12
 #   title:   what the case shows, unique across the suite
-#   rules:   the text of the program's one rules source
+#   rules:   the text of the program's one rules source, or the texts of
+#            its rules sources, in order, each named "(text)"
 #   facts:   the texts of the database's facts sources, in order; none
 #            when the error is expected at :program, which reads none
 #   edits:   applied in order to the database before checking:
@@ -49,8 +50,11 @@
 #   { restated: row, first: [line, column] }
 #   { failure: operation, operands: [...] }
 #
-# Any finding may add at: [line, column], its location; a case asserts a
-# location only where the rule under test is about one. Hash order is
+# Any finding may add at: [line, column], its location, and last
+# source: Integer, the position of its source in one sequence counted
+# from 0 in R22's statement order (the rules sources, then the facts
+# sources, then the edits, each text of an edit from text its own); a case
+# asserts a location only where the rule under test is about one. Hash order is
 # significant in bindings, keys and answers (the reference fixes it), so a
 # runner compares them with to_a.
 

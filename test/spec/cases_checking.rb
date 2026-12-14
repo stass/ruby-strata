@@ -20,9 +20,56 @@ module StrataSpec
 
   CHECKING_CASES = [
     Case.new(
-      rule: :R47, title: "two constraints with one label are a program error",
-      rules: "relation a(x: integer).\nforbid f if a(x: 1).\nforbid f if a(x: 2).\n",
-      expect: { error: :ProgramError, stage: :program }
+      rule: :R47, title: "two constraints under one label each report their own violations",
+      rules: <<~'DL',
+        relation task(id: symbol, owner: symbol, team: symbol).
+        relation person(name: symbol).
+        relation team(name: symbol).
+        person(name: :ann).
+        team(name: :core).
+        task(id: :t1, owner: :ann, team: :ops).
+        task(id: :t2, owner: :bob, team: :core).
+        forbid task_owned if task(id:, owner:), not person(name: owner).
+        forbid task_owned if task(id:, team:), not team(name: team).
+      DL
+      expect: { findings: [
+        { violation: :task_owned, bindings: { id: :t2, owner: :bob },
+          rows: [[:task, { id: :t2, owner: :bob, team: :core }]], at: [8, 1] },
+        { violation: :task_owned, bindings: { id: :t1, team: :ops },
+          rows: [[:task, { id: :t1, owner: :ann, team: :ops }]], at: [9, 1] }
+      ] }
+    ),
+    Case.new(
+      rule: :R47, title: "of two constraints under one label only the one whose body holds reports",
+      rules: "relation a(x: integer).\na(x: 1).\nforbid f if a(x: 2).\nforbid f if a(x:), x > 0.\n",
+      expect: { findings: [{ violation: :f, bindings: { x: 1 }, rows: [[:a, { x: 1 }]], at: [4, 1] }] }
+    ),
+    Case.new(
+      rule: :R52, title: "one label in two unnamed rules texts gives a finding from each, in source order",
+      rules: ["forbid f if 1 = 1.\n", "forbid f if 1 = 1.\n"],
+      expect: { findings: [
+        { violation: :f, bindings: {}, rows: [], at: [1, 1], source: 0 },
+        { violation: :f, bindings: {}, rows: [], at: [1, 1], source: 1 }
+      ] }
+    ),
+    Case.new(
+      rule: :R50, title: "a label is skipped when one of its constraints is, and the other still reports",
+      rules: <<~'DL',
+        relation a(x: 0..9).
+        relation b(x: integer).
+        a(x: 12).
+        b(x: 1).
+        forbid f if a(x:).
+        forbid f if b(x:).
+      DL
+      expect: { findings: [{ misfit: [:a, { x: 12 }], column: :x, at: [3, 1] },
+                           { violation: :f, bindings: { x: 1 }, rows: [[:b, { x: 1 }]], at: [6, 1] }],
+                skipped: %i[f] }
+    ),
+    Case.new(
+      rule: :R50, title: "a label whose constraints are all skipped is listed once",
+      rules: "relation a(x: 0..9).\na(x: 12).\nforbid f if a(x:).\nforbid f if a(x:), x > 1.\n",
+      expect: { findings: [{ misfit: [:a, { x: 12 }], column: :x, at: [2, 1] }], skipped: %i[f] }
     ),
     Case.new(
       rule: :R47, title: "a label that names a relation is a program error",

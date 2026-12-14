@@ -44,7 +44,7 @@ class TestStrataFront < Minitest::Test
   end
 
   def test_every_case_rules_source_prints_back_to_its_tree
-    sources = CASES.map(&:rules).uniq.select { parses?(_1) }
+    sources = CASES.flat_map { Array(_1.rules) }.uniq.select { parses?(_1) }
     assert_operator sources.size, :>, 150
     problems = sources.filter_map { |text| round_trip_problem(text)&.then { "#{text[0, 80].inspect}: #{_1}" } }
     assert_empty problems, problems.join("\n")

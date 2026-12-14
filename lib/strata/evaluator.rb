@@ -79,6 +79,9 @@ module Strata
       @firsts = {} # [target name, k] => its rows' first k values, see firsts
     end
 
+    # Runs the check. Gives its Report, whose skipped names are each
+    # listed once though several skipped constraints carry one label
+    # (R50); the tables; and the Record a later check may reuse.
     def call
       @stated.each { state(_1) }
       nodes = @program.nodes.each_with_index.map { node(_1, _2) }
@@ -86,7 +89,7 @@ module Strata
       findings = @findings.sort_by(&:first).map(&:last).freeze
       record = Record.new(nodes: nodes.map(&:outcome).freeze, checks: checks.map(&:outcome).freeze,
                           rows: @tables.transform_values { _1.rows.freeze }.freeze)
-      [Report.new(findings:, skipped: @skipped.sort.freeze, stats: stats(nodes, checks)), @tables, record]
+      [Report.new(findings:, skipped: @skipped.uniq.sort.freeze, stats: stats(nodes, checks)), @tables, record]
     end
 
     private

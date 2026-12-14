@@ -238,8 +238,8 @@ repeating its id. Blocks nest, at most 32 deep (R21, R59).
 
 **Rules and constraints.** `head if body.` derives rows; `forbid label
 if body.` states that the body never holds, under a label its findings
-carry; several constraints may share one label, whose violations are
-then the union over them
+carry; several constraints may share one label, whose findings are
+then those of each, at its own `forbid`
 ([design-labels-blocks-and-text.md](design-labels-blocks-and-text.md)
 section 2). A body is a comma-separated list of atoms, negated atoms (`not
 atom`), comparisons (`=`, `!=`, `<`, `<=`, `>`, `>=`) over expressions,
@@ -354,7 +354,7 @@ that walks the declarations, such as one generating code from them.
 | `Column#name`, `#type`, `#base` | the type as written (`:integer`, `:symbol`, `:string`, an `Interval` with `low` and `high`, or a `Domain` with `relation`) and the base type it leads to |
 | `Clause#word`, `#key` | `:lone`, `:some` or `:one`, and the key columns, `[]` without `per` |
 | `Parent#relation`, `#columns` | the parent's name and the columns c1 to ck |
-| `Program#constraints` | the constraints in statement order, each giving its `label` |
+| `Program#constraints` | the constraints in statement order, each giving its `label`; a label several constraints carry comes once for each |
 
 The parent is a member of its own and not an entry of `clauses`: a
 clause is a word and a key, a parent a relation and columns
@@ -1014,7 +1014,8 @@ the run (Errors below). It is not loaded by `require "strata"`.
   report's `stats` (section 5.5) to standard error on one line, once
   the check completes and before anything else is written; with `-vv`
   it writes after them one line for each node and then each constraint,
-  in the order of `stats`. Standard output is unchanged, so it stays
+  in the order of `stats`, so a label several constraints carry has a
+  line for each. Standard output is unchanged, so it stays
   for findings, answers and dumps. The lines are for people, and their
   form is fixed:
 

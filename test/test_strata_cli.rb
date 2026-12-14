@@ -140,6 +140,17 @@ class StrataCliTest < Minitest::Test
     assert_equal Run.new(status: 0, out: "", err: expected), strata(stats, "-f", facts, "-v", "--verbose")
   end
 
+  # The constraint tv examines one wide row; the second tv examines the
+  # three register rows. A shared label has a line for each constraint.
+  def test_verbose_twice_writes_a_line_for_each_constraint_of_a_shared_label_in_statement_order
+    shared = file("shared.dl", "#{STATS_RULES}forbid tv if register(id:), id = :nothing.\n")
+    assert_equal "strata: 3 stated rows, 2 derived rows, 7 steps\n" \
+                 "strata: node register: 0 derived rows, 0 steps\n" \
+                 "strata: node wide: 2 derived rows, 3 steps\n" \
+                 "strata: constraint tv: 1 step\n" \
+                 "strata: constraint tv: 3 steps\n", strata(shared, "-f", facts, "-vv").err
+  end
+
   def test_statistics_are_written_with_findings_and_mark_what_is_skipped
     misfit = file("misfit.dl", "#{FACTS}register(id: :big, width: 99, note: \"big\").\n")
     run = strata(file("stats.dl", STATS_RULES), "-f", misfit, "-vv")

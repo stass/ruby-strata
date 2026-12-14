@@ -105,8 +105,8 @@ module Strata
   FINDING_KINDS = [Violation, Misfit, Dangling, Duplicate, Missing, Restated, Failure].freeze
 
   # What db.check returns (R49, R50): every finding in the order of R52,
-  # the names of the relations and constraints skipped, by R11, and the
-  # check's Stats.
+  # the names of the relations and constraint labels skipped, each once,
+  # by R11, and the check's Stats.
   Report = Data.define(:findings, :skipped, :stats) do
     def to_s = findings.map { "#{_1}\n" }.join
   end

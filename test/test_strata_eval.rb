@@ -229,6 +229,26 @@ class TestStrataEval < Minitest::Test
                                 .rules.map(&:label)
   end
 
+  # R47: a label may be carried by several constraints, each its own.
+  def test_program_constraints_give_a_shared_label_once_for_each_statement
+    program = Strata.program(text: "relation a(x: integer).\nforbid f if a(x: 1).\nforbid g if a(x: 2).\n" \
+                                   "forbid f if a(x: 3).\n")
+    assert_equal %i[f g f], program.constraints.map(&:label)
+  end
+
+  # R47, R51, R52: the findings of one label in two unnamed rules texts
+  # print the same location and are told apart by their sources.
+  def test_one_label_across_two_rules_sources_reports_at_each_source
+    findings = Strata.program(text: ["forbid f if 1 = 1.\n", "forbid f if 1 = 1.\n"]).database.check.findings
+    assert_equal [[:f, {}, [], "(text):1:1", 0], [:f, {}, [], "(text):1:1", 1]],
+                 findings.map { [_1.label, _1.bindings, _1.rows, _1.location.to_s, _1.location.source] }
+  end
+
+  def test_a_label_that_names_a_relation_is_refused_naming_the_relation
+    assert_match(/\A\(text\):2:1: label task is also the name of the relation task\z/,
+                 program_error("relation task(id: symbol).\nforbid task if task(id: :t).\n"))
+  end
+
   def parent_error(clause) =
     program_error("relation p(a: symbol, b: symbol).\nrelation c(a: symbol, b: symbol) #{clause}.\n")
 

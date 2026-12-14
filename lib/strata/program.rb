@@ -53,7 +53,7 @@ module Strata
       known = known_values(relations, facts, statements.grep(Syntax::Rule))
       rules = statements.grep(Syntax::Rule).map { Checker.rule(_1, relations, known:) }
       constraints = statements.grep(Syntax::Forbid).map { Checker.constraint(_1, relations, known:) }
-      labels(constraints.map(&:statement), relations)
+      refuse_relation_labels(constraints.map(&:statement), relations)
       graph = Graph.new(relations, rules)
       by_head = rules.each_with_index.group_by { |checked, _| checked.statement.head.relation }
       nodes = graph.nodes.map do |names|
@@ -66,17 +66,14 @@ module Strata
           nodes: nodes.freeze, checks: checks.freeze, sources: sources.freeze)
     end
 
-    # R47: a label names one constraint and no relation.
-    def self.labels(forbids, relations)
-      forbids.each_with_object({}) do |forbid, seen|
-        if seen.key?(forbid.label) || relations.key?(forbid.label)
-          raise ProgramError.new("label #{forbid.label} is already a constraint or a relation", at: forbid.at)
-        end
-
-        seen[forbid.label] = true
-      end
+    # R47: a label is no relation's name, so that Report#skipped can list
+    # both kinds of name in one list (R50). Any number of constraints may
+    # carry one label.
+    def self.refuse_relation_labels(forbids, relations)
+      clash = forbids.find { relations.key?(_1.label) }
+      raise ProgramError.new("label #{clash.label} is also the name of the relation #{clash.label}", at: clash.at) if clash
     end
-    private_class_method :labels
+    private_class_method :refuse_relation_labels
 
     # R62: the known values of every closed domain, a relation that types
     # some column, that the rules sources state and that no rule derives,

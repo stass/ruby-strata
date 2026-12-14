@@ -57,6 +57,23 @@ class StrataStatsTest < Minitest::Test
     assert_equal [4, 1, 1], [stats.stated, stats.rows, stats.steps]
   end
 
+  # R50: Stats has one entry for each constraint statement, so a shared
+  # label shows which of its constraints were skipped; Report#skipped
+  # lists the label once.
+  SHARED = "relation a(x: 0..9).\nrelation b(x: integer).\nforbid f if a(x:).\nforbid f if b(x:).\n"
+
+  def test_a_shared_label_has_a_stats_entry_for_each_constraint_in_statement_order
+    report = Strata.program(text: SHARED).database(text: "a(x: 12).\nb(x: 1).\n").check
+    assert_equal [constraint(:f, 0, :skipped), constraint(:f, 1)], report.stats.constraints
+    assert_equal %i[f], report.skipped
+  end
+
+  def test_a_shared_label_whose_constraints_are_all_skipped_has_each_entry_skipped
+    report = Strata.program(text: SHARED.sub("b(x:)", "a(x:), x > 1")).database(text: "a(x: 12).\n").check
+    assert_equal [constraint(:f, 0, :skipped), constraint(:f, 0, :skipped)], report.stats.constraints
+    assert_equal %i[f], report.skipped
+  end
+
   def test_a_derived_row_already_stated_counts_no_row
     stats = Strata.program(text: "relation s(a: integer).\nrelation t(a: integer).\nt(a: 1).\nt(a:) if s(a:).\n")
                   .database(text: "s(a: 1).\ns(a: 2).\n").check.stats

@@ -22,6 +22,8 @@ module StrataSpecShape
 
   def problem(ok, message) = ok ? [] : [message]
 
+  def rules?(value) = value.is_a?(String) || (value.is_a?(Array) && !value.empty? && value.all?(String))
+
   def symbol_keys?(value) = value.is_a?(Hash) && value.keys.all?(Symbol)
 
   def location?(value)
@@ -38,7 +40,7 @@ module StrataSpecShape
   def header(kase) = [
     *problem(kase.rule.is_a?(Symbol) && kase.rule.match?(/\AR\d+\z/), "rule is not a Symbol R<n>"),
     *problem(kase.title.is_a?(String) && !kase.title.empty?, "title is empty"),
-    *problem(kase.rules.is_a?(String), "rules is not a String"),
+    *problem(rules?(kase.rules), "rules is not a String or a list of Strings"),
     *problem(kase.facts.is_a?(Array) && kase.facts.all?(String), "facts is not a list of Strings"),
     *problem(!(kase.expect in { stage: :program }) || kase.facts == [], "facts of a program-stage case are never read")
   ]
@@ -139,11 +141,14 @@ module StrataSpecShape
     members = StrataSpec::KINDS[kind]
     return ["unknown finding kind #{kind.inspect}"] unless members
 
-    extra = value.keys - [kind, *members, :at]
+    extra = value.keys - [kind, *members, :at, :source]
     missing = members - value.keys
     [*problem(extra.empty?, "#{kind} has unknown members #{extra}"),
      *problem(missing.empty?, "#{kind} lacks #{missing}"),
      *problem(!value.key?(:at) || location?(value[:at]), "#{kind} has a bad location"),
+     *problem(!value.key?(:source) || (value[:source].is_a?(Integer) && !value[:source].negative?),
+              "#{kind} has a bad source"),
+     *problem(!value.key?(:source) || value.keys.last == :source, "#{kind} has source: before another member"),
      *finding_members(value)]
   end
 
@@ -251,7 +256,9 @@ module StrataSpecRun
     ("answered #{actual}, expected #{expected}" unless pairs(actual) == pairs(expected))
 
   def findings_problem(report, expect)
-    actual = report.findings.zip(expect[:findings]).map { |finding, wanted| finding_hash(finding, at: wanted&.key?(:at)) }
+    actual = report.findings.zip(expect[:findings]).map do |finding, wanted|
+      finding_hash(finding, at: wanted&.key?(:at), source: wanted&.key?(:source))
+    end
     skipped = expect.fetch(:skipped, [])
     return "skipped #{report.skipped}, expected #{skipped}" unless report.skipped == skipped
     return "printable: #{report.findings.map(&:to_s).reject(&:ascii_only?)}" unless report.findings.map(&:to_s).all? { printable?(_1) }
@@ -263,7 +270,7 @@ module StrataSpecRun
   def printable?(text) = text.bytes.all? { (0x20..0x7E).cover?(_1) }
 
   # A finding as the hash a case writes (case.rb).
-  def finding_hash(finding, at:)
+  def finding_hash(finding, at:, source:)
     hash = case finding
            in Strata::Violation then { violation: finding.label, bindings: finding.bindings, rows: finding.rows.map { row(_1) } }
            in Strata::Misfit then { misfit: row(finding.row), column: finding.column }
@@ -273,7 +280,8 @@ module StrataSpecRun
            in Strata::Restated then { restated: row(finding.row), first: [finding.first.line, finding.first.column] }
            in Strata::Failure then { failure: finding.operation, operands: finding.operands }
            end
-    at ? hash.merge(at: [finding.location.line, finding.location.column]) : hash
+    hash = hash.merge(at: [finding.location.line, finding.location.column]) if at
+    source ? hash.merge(source: finding.location.source) : hash
   end
 
   def row(data) = [data.class.relation.name, data.to_h]
@@ -341,6 +349,8 @@ class TestStrataSpec < Minitest::Test
       { expect: { rows: {}, findings: [] } },
       { expect: { findings: [{ misfit: [:a, {}] }] } },
       { expect: { findings: [{ misfit: [:a, {}], column: :x, at: [0, 1] }] } },
+      { expect: { findings: [{ misfit: [:a, {}], column: :x, source: -1 }] } },
+      { expect: { findings: [{ misfit: [:a, {}], column: :x, source: 0, at: [1, 1] }] } },
       { expect: { findings: [{ missing: :a, key: { "d" => 1 } }] } },
       { expect: { error: :ParseError } },
       { expect: { error: :Rejected, stage: :program } },
@@ -352,7 +362,9 @@ class TestStrataSpec < Minitest::Test
       { expect: { rows: {} }, edits: [[:with, { file: "r.facts" }]] },
       { expect: { rows: {} }, edits: [[:without, { text: "r(x: 1).\n" }]] },
       { expect: { rows: {} }, limits: { rows: 0 } },
-      { expect: [] }
+      { expect: [] },
+      { expect: { rows: {} }, rules: [] },
+      { expect: { rows: {} }, rules: ["", 1] }
     ].each do |fields|
       refute_empty StrataSpecShape.problems(StrataSpec::Case.new(**base, **fields)), fields.inspect
     end

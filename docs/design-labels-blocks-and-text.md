@@ -15,7 +15,7 @@ reference that changes or that the change relies on.
 
 | Idea | Completes | Rules |
 |---|---|---|
-| A label is a name that findings carry; each `forbid` statement is its own constraint, so a label's violations are the union over the constraints carrying it, as a relation's rows are the union over its rules | the constraint, whose label was also an identity | R47, R50 |
+| A label is a name that findings carry; each `forbid` statement is its own constraint, so a label's violations are those of every constraint carrying it, each at its own `forbid`, as a relation's rows are the union over its rules | the constraint, whose label is a name and not an identity | R47, R50 |
 | A folded block is a function of what a text block already reads: its body lines, trimmed and joined by spaces | the raw text block, which joins its lines by line feeds | R8 |
 | The occurrences of a text in a string, found once, serve two functions: one replaces them, one capitalises the pieces between them | the text functions, which find (`index`) but cannot rewrite | R37, R38, R39 |
 | A reference is already any list of a relation's columns; a parent clause is a reference, so it may name any columns | the parent clause, which must name the first columns | R13, R15, R17, R63 |
@@ -75,21 +75,22 @@ helper's row instead of the rows that broke the requirement.
 
 ### 2.2 What the code does
 
-`Program.labels` (`lib/strata/program.rb:69-79`) raises `ProgramError`
-for a label that an earlier constraint carries or that names a
-relation. Nothing else keys anything by label. The evaluator appends a
-skipped constraint's label to `@skipped`
-(`lib/strata/evaluator.rb:406`) and sorts the list (line 89); it makes
-one `Stats::Constraint` per constraint, in statement order (lines
-105-106), and reports each `Violation` at its own `forbid` keyword
-(line 443). A step limit names the label and is located at the
-statement (`lib/strata/store.rb:58`). The command line prints one stats
-line per constraint (`lib/strata/cli.rb:217`).
+A label is checked once, when the program is built:
+`Program.refuse_relation_labels` (`lib/strata/program.rb`) raises
+`ProgramError` for a label that names a relation. Nothing keys anything
+by label. The evaluator (`lib/strata/evaluator.rb`) appends a skipped
+constraint's label to `@skipped` and lists each name once, sorted, in
+the report (`Evaluator#call`); it makes one `Stats::Constraint` per
+constraint, in statement order, and reports each `Violation` at its own
+`forbid` keyword. Earlier outcomes are reused by a constraint's
+position, not its label. A step limit names the label and is located at
+the statement (`lib/strata/store.rb`). The command line prints one
+stats line per constraint (`lib/strata/cli.rb`).
 
 ### 2.3 The construction
 
-The uniqueness check is removed; nothing is added. Each `forbid`
-statement stays one constraint: evaluated, skipped, counted and
+No check keeps labels distinct, and nothing else is needed. Each
+`forbid` statement is one constraint: evaluated, skipped, counted and
 reported on its own.
 
 ```
@@ -115,15 +116,15 @@ and only that:
 * `Stats::Constraint` carries a label and no location; the entries of a
   label are told apart by their order, which is statement order.
 
-What the check protected is a copied `forbid` whose label was not
-renamed. That mistake becomes silent at build time; both constraints
-still run and report at their own locations, and the same mistake is
-already silent for two rules with one head.
+A check of distinct labels would protect against a copied `forbid`
+whose label was not renamed. That mistake is silent at build time; each
+constraint is still checked on its own, a violation it finds is located
+at its own `forbid`, and the same mistake is silent for two rules with
+one head.
 
 ### 2.4 The rules
 
-* **R47.** "two constraints with one label ... raise `ProgramError`"
-  becomes: any number of constraints may carry one label, in one rules
+* **R47.** Any number of constraints may carry one label, in one rules
   source or several; each is a constraint of its own. A label that is
   also a relation's name raises `ProgramError` (decision 13 stands).
 * **R50.** `Report#skipped` lists each name once: a label is listed
@@ -158,8 +159,8 @@ Spec cases, each expectation written from R47, R50, R51 and R52:
 * both reading that relation: `skipped` holds the label once, and both
   stats entries are `:skipped`;
 * a label that names a relation: `ProgramError`;
-* the case "two constraints with one label are a program error"
-  (`test/spec/cases_checking.rb:22-26`) is replaced by the first above.
+* no case expects two constraints with one label to be a program
+  error.
 
 Unit tests: `Program#constraints` giving one label twice, in statement
 order; one label across two rules sources; the message of the
@@ -167,7 +168,7 @@ relation-name refusal naming the relation; `strata -vv` printing two
 stats lines for the label, in statement order
 (`test/test_strata_cli.rb`).
 
-Seeded failures: restoring the uniqueness check fails the first case
+Seeded failures: a check that labels are distinct fails the first case
 with a `ProgramError`; appending to `skipped` without listing a name
 once fails the fifth with the label twice; findings keyed by label
 and printed location, so that one replaces the other, fail the third
@@ -1159,7 +1160,7 @@ suite runs once per package before its commit, on the Ruby floor and
 the current Ruby.
 
 1. **Several constraints under one label** (section 2). Rules R47 and
-   R50. Remove the check in `Program.labels`, list each skipped name
+   R50. Drop the check that labels are distinct, list each skipped name
    once, rewrite the R47 spec case, add the cases and unit tests of
    section 2.5. Decision 13 of LANGUAGE.md stands. The decision of section 7.2 (no
    statements-only mark) enters "Decisions made here" here, as text
