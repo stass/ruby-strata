@@ -299,6 +299,101 @@ module StrataSpec
     ),
 
     Case.new(
+      rule: :R17, title: "keys under a parent named out of declaration order range by the clause's order",
+      rules: <<~'DL',
+        relation tags(n: symbol).
+        relation versions(n: integer).
+        relation owner(tag: tags, ver: versions).
+        relation child(ver: versions, payload: string, tag: tags)
+            in owner(tag, ver), some per tag, some per ver, some per (ver, tag).
+        tags(n: :a).
+        tags(n: :b).
+        tags(n: :u).
+        versions(n: 1).
+        versions(n: 2).
+        versions(n: 9).
+        owner(tag: :a, ver: 1).
+        owner(tag: :a, ver: 2).
+        owner(tag: :b, ver: 1).
+        child(ver: 1, payload: "p", tag: :a).
+      DL
+      expect: { findings: [
+        { missing: :child, key: { tag: :b }, at: [4, 1] },
+        { missing: :child, key: { ver: 2 }, at: [4, 1] },
+        { missing: :child, key: { ver: 9 }, at: [4, 1] },
+        { missing: :child, key: { ver: 1, tag: :b }, at: [4, 1] },
+        { missing: :child, key: { ver: 2, tag: :a }, at: [4, 1] }
+      ] }
+    ),
+    Case.new(
+      rule: :R17, title: "some per a later parent column ranges over the parent's values",
+      rules: <<~'DL',
+        relation unit(name: symbol).
+        relation port(name: symbol, unit: unit, width: 1..64)
+            lone per name, some per unit, in unit(unit).
+        unit(name: :cpu).
+        unit(name: :gpu).
+        port(name: :clk, unit: :cpu, width: 1).
+      DL
+      expect: { findings: [{ missing: :port, key: { unit: :gpu }, at: [2, 1] }] }
+    ),
+    Case.new(
+      rule: :R15, title: "some per a later parent column typed by another domain ranges over the values both hold",
+      rules: <<~'DL',
+        relation site(name: symbol).
+        relation unit(name: symbol).
+        relation port(name: symbol, unit: site, width: 1..64)
+            lone per name, some per unit, in unit(unit).
+        site(name: :cpu).
+        site(name: :gpu).
+        site(name: :dsp).
+        unit(name: :cpu).
+        unit(name: :gpu).
+        unit(name: :fpu).
+        port(name: :clk, unit: :cpu, width: 1).
+      DL
+      expect: { findings: [{ missing: :port, key: { unit: :gpu }, at: [3, 1] }] }
+    ),
+
+    Case.new(
+      rule: :R20, title: "a row naming no row of a parent out of declaration order dangles in the clause's order",
+      rules: <<~'DL',
+        relation tags(n: symbol).
+        relation versions(n: integer).
+        relation owner(tag: tags, ver: versions).
+        relation child(ver: versions, payload: string, tag: tags) in owner(tag, ver).
+        tags(n: :a).
+        tags(n: :b).
+        versions(n: 1).
+        versions(n: 2).
+        owner(tag: :a, ver: 2).
+        owner(tag: :b, ver: 1).
+        child(ver: 2, payload: "q", tag: :b).
+      DL
+      expect: { findings: [
+        { dangling: [:child, { ver: 2, payload: "q", tag: :b }], columns: %i[tag ver], target: :owner, at: [11, 1] }
+      ] }
+    ),
+    Case.new(
+      rule: :R11, title: "rows under a parent named out of declaration order order by the declaration",
+      rules: <<~'DL',
+        relation tags(n: symbol).
+        relation versions(n: integer).
+        relation owner(tag: tags, ver: versions).
+        relation child(ver: versions, payload: string, tag: tags) in owner(tag, ver).
+        tags(n: :a).
+        tags(n: :b).
+        versions(n: 1).
+        versions(n: 2).
+        owner(tag: :a, ver: 2).
+        owner(tag: :b, ver: 1).
+        child(ver: 2, payload: "x", tag: :a).
+        child(ver: 1, payload: "y", tag: :b).
+      DL
+      expect: { rows: { child: [{ ver: 1, payload: "y", tag: :b }, { ver: 2, payload: "x", tag: :a }] } }
+    ),
+
+    Case.new(
       rule: :R20, title: "a stated row whose parent columns begin no parent row dangles",
       rules: <<~'DL',
         relation field(record: symbol, column: symbol).
@@ -419,6 +514,38 @@ module StrataSpec
         { dangling: [:c, { x: :z }], columns: [:x], target: :p, at: [6, 1] }
       ] }
     ),
+    Case.new(
+      rule: :R52, title: "a row dangling from a later column's domain and a one-column parent on it gives the domain's first",
+      rules: <<~'DL',
+        relation d(n: symbol).
+        relation p(n: symbol).
+        relation c(v: integer, x: d) in p(x).
+        d(n: :a).
+        p(n: :a).
+        c(v: 1, x: :z).
+      DL
+      expect: { findings: [
+        { dangling: [:c, { v: 1, x: :z }], columns: [:x], target: :d, at: [6, 1] },
+        { dangling: [:c, { v: 1, x: :z }], columns: [:x], target: :p, at: [6, 1] }
+      ] }
+    ),
+    Case.new(
+      rule: :R52, title: "a row dangling from a domain and a wider parent on its column orders by width",
+      rules: <<~'DL',
+        relation tags(n: symbol).
+        relation versions(n: integer).
+        relation owner(tag: tags, ver: versions).
+        relation child(ver: versions, payload: string, tag: tags) in owner(tag, ver).
+        tags(n: :a).
+        versions(n: 1).
+        owner(tag: :a, ver: 1).
+        child(ver: 1, payload: "p", tag: :z).
+      DL
+      expect: { findings: [
+        { dangling: [:child, { ver: 1, payload: "p", tag: :z }], columns: [:tag], target: :tags, at: [8, 1] },
+        { dangling: [:child, { ver: 1, payload: "p", tag: :z }], columns: %i[tag ver], target: :owner, at: [8, 1] }
+      ] }
+    ),
 
     Case.new(
       rule: :R63, title: "a parent row for every child row gives no finding",
@@ -475,18 +602,87 @@ module StrataSpec
       expect: { error: :ProgramError, stage: :program, at: [1, 1] }
     ),
     Case.new(
-      rule: :R63, title: "parent columns out of declaration order are a program error",
-      rules: "relation p(a: symbol, b: symbol).\nrelation c(a: symbol, b: symbol) in p(b, a).\n",
-      expect: { error: :ProgramError, stage: :program, at: [2, 1] }
-    ),
-    Case.new(
-      rule: :R63, title: "parent columns that are not the first columns are a program error",
-      rules: "relation p(a: symbol).\nrelation c(a: symbol, b: symbol) in p(b).\n",
-      expect: { error: :ProgramError, stage: :program, at: [2, 1] }
-    ),
-    Case.new(
       rule: :R63, title: "a parent column naming no column is a program error",
       rules: "relation p(a: symbol).\nrelation c(a: symbol) in p(z).\n",
+      expect: { error: :ProgramError, stage: :program, at: [2, 1] }
+    ),
+    Case.new(
+      rule: :R63, title: "a parent clause naming a column the declaration lacks is a program error",
+      rules: <<~'DL',
+        relation unit(name: symbol).
+        relation port(name: symbol, unit: symbol) in unit(typo).
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [2, 1] }
+    ),
+    Case.new(
+      rule: :R63, title: "a parent clause naming a column twice is a program error",
+      rules: <<~'DL',
+        relation part(item: symbol, other: symbol).
+        relation c(item: symbol, w: integer) in part(item, item).
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [2, 1] }
+    ),
+    Case.new(
+      rule: :R63, title: "a parent clause may name a column after the first",
+      rules: <<~'DL',
+        relation unit(name: symbol).
+        relation port(name: symbol, unit: unit, width: 1..64)
+            lone per name, in unit(unit).
+        relation wire(from: port, to: port).
+        unit(name: :cpu).
+        port(name: :clk, unit: :cpu, width: 1).
+        port(name: :rst, unit: :cpu, width: 1).
+        wire(from: :clk, to: :rst).
+      DL
+      expect: { rows: { port: [{ name: :clk, unit: :cpu, width: 1 }, { name: :rst, unit: :cpu, width: 1 }],
+                        wire: [{ from: :clk, to: :rst }] } }
+    ),
+    Case.new(
+      rule: :R63, title: "a parent clause on a later column dangles once when its parent is the column's domain",
+      rules: <<~'DL',
+        relation unit(name: symbol).
+        relation port(name: symbol, unit: unit, width: 1..64)
+            lone per name, in unit(unit).
+        unit(name: :cpu).
+        port(name: :clk, unit: :cpu, width: 1).
+        port(name: :rst, unit: :gpu, width: 1).
+      DL
+      expect: { findings: [
+        { dangling: [:port, { name: :rst, unit: :gpu, width: 1 }], columns: [:unit], target: :unit, at: [6, 1] }
+      ] }
+    ),
+    Case.new(
+      rule: :R63, title: "parent columns are matched to the parent's first columns in the clause's order",
+      rules: <<~'DL',
+        relation p(a: symbol, b: integer).
+        relation c(x: integer, y: string, z: symbol) in p(z, x).
+        p(a: :k, b: 1).
+        c(x: 1, y: "s", z: :k).
+      DL
+      expect: { rows: { c: [{ x: 1, y: "s", z: :k }] } }
+    ),
+    Case.new(
+      rule: :R63, title: "parent base types are compared in the clause's order, not the declaration's",
+      rules: <<~'DL',
+        relation p(a: integer, b: symbol).
+        relation c(x: integer, y: symbol, z: symbol) in p(z, x).
+      DL
+      expect: { error: :ProgramError, stage: :program, at: [2, 1] }
+    ),
+    Case.new(
+      rule: :R63, title: "parents through later columns leading back round are a program error",
+      rules: <<~'DL',
+        relation a(n: symbol, up: symbol) lone per n, in b(up).
+        relation b(n: symbol, up: symbol) lone per n, in a(up).
+      DL
+      expect: { error: :ProgramError, stage: :program }
+    ),
+    Case.new(
+      rule: :R63, title: "a parent clause on later columns still needs a key over the parent's first columns",
+      rules: <<~'DL',
+        relation p(a: symbol, b: symbol, w: integer).
+        relation c(v: integer, x: symbol, y: symbol) in p(y, x).
+      DL
       expect: { error: :ProgramError, stage: :program, at: [2, 1] }
     ),
     Case.new(

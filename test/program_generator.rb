@@ -8,14 +8,16 @@
 # every program is stratified. Every variable occurs at least twice.
 #
 # Column a of a relation may be typed by a relation below it, a domain
-# (R13), and a relation below it may be its parent over a or over a and b
-# (R63); a parent over a alone declares lone per a or one per a, the key
-# R63 requires. Besides a parent clause a declaration may carry one clause
-# of R15 to R18: lone per a, some, or, over a reference's columns, some
-# per a, one per a or some per (a, b); so a two-column parent can give
-# "some per (a, b), in p0(a, b)". Rules may divide
-# by a difference that can be zero (R39), sometimes guarded (R40), in a
-# comparison, in a head or inside aggregate braces. So checks give
+# (R13), and a relation below it may be its parent over a, b, (a, b) or
+# (b, a) (R63), the clause's order matching them to the parent's first
+# columns; the parent of a one-column clause declares lone per a or one
+# per a, the key R63 requires. Besides a parent clause a declaration may
+# carry one clause of R15 to R18: lone per a, some, or, over a
+# reference's columns, some per a, some per b, one per a or some per
+# (a, b); so a two-column parent can give
+# "some per (a, b), in p0(b, a)". Rules may divide by a difference that
+# can be zero (R39), sometimes guarded (R40), in a comparison, in a head
+# or inside aggregate braces. So checks give
 # Restated, Dangling, Duplicate, Missing, Failure and Violation findings,
 # and the nodes that read them are skipped (R50); every column's base
 # type is integer, so no row misfits unless a test narrows a column.
@@ -71,10 +73,10 @@ class StrataProgramGenerator
     end
 
   # Each relation's clause of R15 to R18, or nil. e0 is a parent over both
-  # columns only, so it never needs a key; any other parent over a alone
-  # declares lone per a or one per a.
+  # columns only, so it never needs a key; any other parent of a
+  # one-column clause declares lone per a or one per a.
   def clauses(shapes)
-    keyed = shapes.each_value.filter_map { _1.parent if _1.parent_columns == %w[a] }
+    keyed = shapes.each_value.filter_map { _1.parent if _1.parent_columns.size == 1 }
     shapes.to_h { |name, shape| [name, keyed.include?(name) ? parent_key(shape) : key_clause(name, shape)] }
   end
 
@@ -83,8 +85,8 @@ class StrataProgramGenerator
     parent = below.any? && chance(0.2) ? pick(below) : nil
     columns = case parent
               in nil then []
-              in :e0 then %w[a b]
-              else pick([%w[a], %w[a b]])
+              in :e0 then pick([%w[a b], %w[b a]])
+              else pick([%w[a], %w[b], %w[a b], %w[b a]])
               end
     Shape.new(type:, parent:, parent_columns: columns)
   end
@@ -105,7 +107,8 @@ class StrataProgramGenerator
 
   def reference_keys(shape) =
     [*("a" if shape.type != :integer || shape.parent_columns == %w[a]),
-     *("(a, b)" if shape.parent_columns == %w[a b])]
+     *("b" if shape.parent_columns == %w[b]),
+     *("(a, b)" if shape.parent_columns.size == 2)]
 
   # Distinct rows of 0..4 by 0..4, one of them sometimes stated again: a
   # Restated row skips every node reading its relation (R50), so it is

@@ -173,6 +173,8 @@ class TestStrataEval < Minitest::Test
     assert_match(/ (some|one) per a\.$/, text)
     assert_match(/ in (e|p)\d\(a\)\.$/, text)
     assert_match(/ some per \(a, b\), in (e|p)\d\(a, b\)\.$/, text)
+    assert_match(/ in (e|p)\d\(b\)\.$/, text)
+    assert_match(/ some per \(a, b\), in (e|p)\d\(b, a\)\.$/, text)
   end
 
   def test_a_row_class_answers_relation_with_its_declaration
@@ -195,6 +197,13 @@ class TestStrataEval < Minitest::Test
     assert_equal [Strata::Reference.new(columns: [:a], target: :d), Strata::Reference.new(columns: [:c], target: :d),
                   Strata::Reference.new(columns: %i[a b], target: :p)],
                  program[:u].references
+  end
+
+  def test_a_parent_clause_keeps_its_columns_in_the_clause_order
+    text = "relation p(a: symbol, b: integer).\nrelation u(w: integer, x: symbol) in p(x, w).\n"
+    program = Strata.program(text:)
+    assert_equal [Strata::Reference.new(columns: %i[x w], target: :p)], program[:u].references
+    assert_equal %i[x w], program[:u].parent.columns
   end
 
   SCHEMA = <<~'DL'
@@ -256,13 +265,23 @@ class TestStrataEval < Minitest::Test
 
   def test_a_parent_clause_error_names_what_is_wrong
     assert_match(/: the parent clause names no column of c: z: in p\(z\)\z/, parent_error("in p(z)"))
-    assert_match(/: the parent clause must name the first column of c: in p\(b\)\z/, parent_error("in p(b)"))
-    assert_match(/: the parent clause must name the first 2 columns, in order, of c: in p\(b, a\)\z/,
-                 parent_error("in p(b, a)"))
+    assert_match(/: the parent clause names no column of c: z: in p\(a, z\)\z/, parent_error("in p(a, z)"))
+    assert_match(/: the parent clause names a column twice: b: in p\(b, b\)\z/, parent_error("in p(b, b)"))
+    assert_match(/: the parent clause names no column of c: z: in p\(z, z\)\z/, parent_error("in p(z, z)"))
+    # A parent of one integer column: each refusal comes before the width
+    # and base-type refusals the same clause would also meet.
+    narrow = ->(clause) { program_error("relation q(a: integer).\nrelation c(x: symbol) #{clause}.\n") }
+    assert_match(/: the parent clause names a column twice: x: in q\(x, x\)\z/, narrow.("in q(x, x)"))
+    assert_match(/: the parent clause names no column of c: typo: in q\(x, typo\)\z/, narrow.("in q(x, typo)"))
+    round = "relation a(n: symbol, up: symbol) lone per n, in b(up).\n" \
+            "relation b(n: symbol, up: symbol) lone per n, in a(up).\n"
+    assert_equal "(text):1:1: the parents of a lead back to it", program_error(round)
     wide = "relation p(a: symbol).\nrelation c(a: symbol, b: symbol) in p(a, b).\n"
     assert_match(/: the parent clause names more columns than p has: in p\(a, b\)\z/, program_error(wide))
     typed = "relation q(a: integer).\nrelation c(a: symbol) in q(a).\n"
     assert_match(/: column a of c is symbol, column a of q is integer: in q\(a\)\z/, program_error(typed))
+    crossed = "relation q(a: integer, b: symbol).\nrelation c(x: integer, y: symbol, z: symbol) in q(z, x).\n"
+    assert_match(/: column z of c is symbol, column a of q is integer: in q\(z, x\)\z/, program_error(crossed))
     assert_match(/such as a column typed by a relation or the relation's parent: some per b\z/,
                  parent_error("in p(a), some per b"))
   end
@@ -276,6 +295,9 @@ class TestStrataEval < Minitest::Test
     one = "relation p(a: symbol, w: integer) lone.\nrelation c(x: symbol) in p(x).\n"
     assert_match(/: a parent needs a lone or one clause over its first column, .*: lone per a: parent p: in p\(x\)\z/,
                  program_error(one))
+    later = "relation p(a: symbol, b: symbol, w: integer).\nrelation c(v: integer, x: symbol, y: symbol) in p(y, x).\n"
+    assert_equal "(text):2:1: a parent needs a lone or one clause over its first 2 columns, so that a row nests " \
+                 "under one of its rows: lone per (a, b): parent p: in p(y, x)", program_error(later)
   end
 
   def test_a_parent_with_a_some_clause_over_the_matched_columns_is_advised_one

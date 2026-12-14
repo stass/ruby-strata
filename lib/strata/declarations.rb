@@ -23,17 +23,20 @@ module Strata
   # A clause of R15. key is the list of key columns, empty without `per`.
   Clause = Data.define(:word, :key, :at)
 
-  # A reference of R13: the relation's columns, in order, whose values
-  # must be the first values of some row of the target relation. over?
-  # tells whether a key of R15 names exactly its columns, in any order.
+  # A reference of R13: the relation's columns, in the reference's order
+  # (for a parent, the clause's), whose values must be the first values
+  # of some row of the target relation. over? tells whether a key of R15
+  # names exactly its columns, in any order.
   Reference = Data.define(:columns, :target) do
     def over?(key) = columns.sort == key.sort
   end
 
-  # A parent clause of R63: the relation's first columns, in order, whose
-  # values must begin a row of the parent relation. reference builds its
-  # Reference, which Declarations.references stores in the relation's
-  # list; to_s prints the clause as written.
+  # A parent clause of R63: k distinct columns of the relation, in the
+  # clause's order, whose values must be the first k values of a row of
+  # the parent relation: the clause's i-th column holds the parent row's
+  # i-th value (docs/design-labels-blocks-and-text.md section 5.3).
+  # reference builds its Reference, which Declarations.references stores
+  # in the relation's list; to_s prints the clause as written.
   Parent = Data.define(:relation, :columns) do
     def reference = Reference.new(columns:, target: relation)
     def to_s = Syntax::ParentClause.new(relation:, columns:, at: nil).to_s
@@ -93,7 +96,7 @@ module Strata
       by_name.transform_values do |declaration|
         own = columns.fetch(declaration.name)
         index = own.to_h { [_1.name, _1] }
-        parent = parent(declaration, own, columns)
+        parent = parent(declaration, index, columns)
         references = references(own, parent)
         clauses = declaration.clauses.grep(Syntax::Clause).map { clause(_1, declaration, index, references) }
         distinct_keys(clauses, declaration)
@@ -188,29 +191,27 @@ module Strata
       (domains + [parent&.reference].compact).uniq.freeze
     end
 
-    # R63: the declaration's parent, or nil without a parent clause. own
-    # is the declaration's columns; columns maps every relation's name to
-    # its columns.
-    def parent(declaration, own, columns)
+    # R63: the declaration's parent, or nil without a parent clause. index
+    # maps the declaration's column names to its columns; columns maps
+    # every relation's name to its columns. The clause's i-th column meets
+    # the parent's i-th, whatever its place in the declaration.
+    def parent(declaration, index, columns)
       clauses = declaration.clauses.grep(Syntax::ParentClause)
       error(declaration, "relation #{declaration.name} has #{clauses.size} parent clauses") if clauses.size > 1
       return nil if clauses.empty?
 
       clause = clauses.first
-      k = clause.columns.size
       target = columns.fetch(clause.relation) do
         clause_error(declaration, clause, "the parent clause names no declared relation: #{clause.relation}")
       end
-      stranger = clause.columns.find { |name| own.none? { _1.name == name } }
+      stranger = clause.columns.find { !index.key?(_1) }
       clause_error(declaration, clause, "the parent clause names no column of #{declaration.name}: #{stranger}") if stranger
-      if clause.columns != own.take(k).map(&:name)
-        first = k == 1 ? "the first column" : "the first #{k} columns, in order,"
-        clause_error(declaration, clause, "the parent clause must name #{first} of #{declaration.name}")
-      end
-      if k > target.size
+      repeated = clause.columns.tally.find { _2 > 1 }&.first
+      clause_error(declaration, clause, "the parent clause names a column twice: #{repeated}") if repeated
+      if clause.columns.size > target.size
         clause_error(declaration, clause, "the parent clause names more columns than #{clause.relation} has")
       end
-      own.zip(target).take(k).each do |mine, theirs|
+      clause.columns.map { index.fetch(_1) }.zip(target).each do |mine, theirs|
         next if mine.base == theirs.base
 
         clause_error(declaration, clause, "column #{mine.name} of #{declaration.name} is #{mine.base}, " \

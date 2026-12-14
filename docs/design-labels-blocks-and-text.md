@@ -516,26 +516,28 @@ under the two-column `part` of section 6 does.
 
 ### 5.2 What the code does
 
-`Declarations#parent` (`lib/strata/declarations.rb:194-220`) refuses a
-clause whose columns are not the declaration's first k
-(lines 206-209) and compares base types by position, the declaration's
-i-th column with the parent's i-th (line 213). Everything after it
-treats a parent as a `Reference` of the clause's columns, in the
-clause's order (`Parent#reference`, line 38): `references` lists it
-after the domain references (lines 185-189); `key_range` cuts each
-reference to its own leading columns within the key (lines 68-75);
-the `Dangling` check reads the reference's columns; the forest check
-follows `relation.parent.relation` (lines 230-244); and
-`parent_keys` checks the parent's first k columns (lines 250-263),
-which are the target's, not the child's.
+`Declarations#parent` (`lib/strata/declarations.rb`) refuses a clause
+that names a column the declaration lacks, then one that names a column
+twice, then one wider than the parent, and compares base types in the
+clause's order, the clause's i-th column with the parent's i-th. It
+looks no further at where the clause's columns stand in the
+declaration. Everything after it treats a parent as a `Reference` of
+the clause's columns, in the clause's order (`Parent#reference`):
+`Declarations.references` lists it after the domain references;
+`Relation#key_range` cuts each reference to its own leading columns
+within the key; the `Dangling` check (`Evaluator#fit`,
+`lib/strata/evaluator.rb`) reads the reference's columns in its order;
+the forest check follows `relation.parent.relation`; and `parent_keys`
+checks the parent's first k columns, which are the target's, not the
+child's.
 
-So the prefix rule is a check, not a structure. R13's references are
+So the declaration's leading columns are no structure. R13's references are
 already lists of any columns (a domain reference sits on any column),
 R15's prefix is the reference's own leading columns, R17's range, R20's
 `Dangling`, R44's nodes and R63's forest work per relation or per
 reference, and R52 orders `Dangling` by the position of a reference's
-first column and its width, whichever columns it holds. Nothing after
-the check relies on the prefix.
+first column and its width, whichever columns it holds. Nothing relies
+on a parent's columns leading the declaration.
 
 ### 5.3 The construction
 
@@ -571,37 +573,36 @@ parent uses it; the other designs point here:
 * a block under a head of `r` fills ci of each inner fact with the
   head's i-th value (R21, section 6.3).
 
-The child's declaration order plays no part in any of these; it orders
-the child's rows (R11) and nothing else.
+The child's declaration order plays no part in any of these; it still
+orders the child's rows (R11) and its `Dangling` findings (R52), and
+its first column still holds the values of a domain (R13).
 
 ### 5.4 The rules
 
-* **R63.** The first sentence becomes: "A clause `in r(c1, ..., ck)`,
-  k >= 1, makes `r` the relation's *parent*: a reference (R13) of the
-  columns c1 to ck, in the clause's order, to `r`, so a row's values in
-  c1 to ck, in that order, must be the first k values of some row of
-  `r`, stated or derived (R20). c1 to ck are any k distinct columns of
-  the declaration." The refusal "c1 to ck are not the declaration's
-  first k columns in declaration order" becomes two: "some ci is not a
-  column of the declaration; the clause names a column twice". "A
-  reader nests each child row under the parent row
-  its first k values name" becomes "... its values in c1 to ck name".
-  The base-type refusal already compares ci with the i-th column of
-  `r`; the key on the parent, the forest and the message are unchanged.
-* **R13.** "then its parent clause (R63), a reference of its first
-  columns to its parent" becomes "a reference of the columns its parent
-  clause names, in the clause's order, to its parent".
-* **R15.** "a parent's is its first j columns when those are key
-  columns, so a key over a domain column that is a wider parent's first
-  column ..." becomes "a parent's is the first j columns its clause
-  names when those are key columns, so a key over a domain column that
-  is the first column a wider parent clause names ...".
-* **R17.** "for a domain column c and no parent beginning with c"
-  becomes "no parent clause whose first column is c".
+* **R63.** A clause `in r(c1, ..., ck)`, k >= 1, makes `r` the
+  relation's *parent*: a reference (R13) of the columns c1 to ck, in
+  the clause's order, to `r`, so a row's values in c1 to ck, in that
+  order, must be the first k values of some row of `r`, stated or
+  derived (R20). c1 to ck are any k distinct columns of the
+  declaration. Two refusals guard the columns, each a `ProgramError`
+  of its own: some ci is not a column of the declaration; the clause
+  names a column twice. The base-type refusal compares ci with the
+  i-th column of `r`. A reader nests each child row under the parent
+  row its values in c1 to ck name. The key on the parent, the forest
+  and the key's message speak of `r`'s first k columns.
+* **R13.** A relation's references end with its parent clause, a
+  reference of the columns the clause names, in the clause's order, to
+  its parent.
+* **R15.** A parent's prefix within a key is the first j columns its
+  clause names when those are key columns, so a key over a domain
+  column that is the first column a wider parent clause names ranges
+  over the domain's values that begin a row of the parent.
+* **R17.** For a domain column c and no parent clause whose first
+  column is c, the range of `some per c` is every value of the domain.
 * **R20, R44, R50, R51, R52.** Unchanged. `Dangling#columns` is the
   clause's columns in the clause's order.
 
-**Decisions made here** gains: a parent clause names any columns of
+**Decisions made here** holds: a parent clause names any columns of
 its declaration; the clause's order, not the declaration's, matches
 them to the parent's key.
 

@@ -300,10 +300,11 @@ Usage: strata [options] RULES.dl... [--facts FACTS.dl]...
   `integer`, `symbol`, `string`, an interval `lo..hi`, or the name of another
   relation (a domain). The clauses `lone`, `some` and `one`, each with an
   optional `per` and key, state uniqueness and coverage; a parent clause
-  `in r(c1, ..., ck)` nests the relation under `r`, its first columns
-  beginning a row of `r`, and needs those columns of `r` to be a key `r`
-  declares (`lone per ...` or `one per ...`) unless they are all of its
-  columns. `program.relations` gives the declarations to Ruby.
+  `in r(c1, ..., ck)` nests the relation under `r`: any k distinct columns
+  c1 to ck, whose values in that order begin a row of `r`. It needs the
+  first k columns of `r` to be a key `r` declares (`lone per ...` or
+  `one per ...`) unless they are all of its columns. `program.relations`
+  gives the declarations to Ruby.
 * **Facts and blocks.** `relation(column: constant, ...).`, or a block that
   states a row and the rows under it, taking their first column from the
   head.

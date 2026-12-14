@@ -187,13 +187,15 @@ that lead back round to a relation already passed raise `ProgramError`.
 The values of a domain are the first-column values of all the domain's
 rows, stated and derived.
 
-A *reference* of a relation is a list of its columns, in order, and a
-*target* relation: the columns' values, taken together, must be the
-first values of some row of the target, its first column's value for
-the first column of the reference and so on. A relation's references
+A *reference* of a relation is a list of its columns, in the
+reference's own order (for a parent, the clause's), and a *target*
+relation: the columns' values, taken together, must be the first
+values of some row of the target, its first column's value for the
+first column of the reference and so on. A relation's references
 are: each column typed by a domain, a reference of that one column to
 its domain, in column order; then its parent clause (R63), a reference
-of its first columns to its parent. A parent that is also the domain of
+of the columns its parent clause names, in the clause's order, to its
+parent. A parent that is also the domain of
 its one column is one reference with that column's.
 
 **R14. Refused column names.** A column may not be named after a method
@@ -235,10 +237,10 @@ exactly the key's. Every other reference filters them by its *prefix*,
 the longest run of its leading columns that lies among the key's: a
 combination stays when its values in those columns, in that reference's
 order, are the first values of some row of that reference's target. A
-domain's prefix is its one column; a parent's is its first j columns
-when those are key columns, so a key over a domain column that is a
-wider parent's first column ranges over the domain's values that begin
-a row of the parent. A reference whose first column is not in the key
+domain's prefix is its one column; a parent's is the first j columns
+its clause names when those are key columns, so a key over a domain
+column that is the first column a wider parent clause names ranges over
+the domain's values that begin a row of the parent. A reference whose first column is not in the key
 plays no part. Which reference gives the combinations does not change
 the range, which prefers no target. A combination outside the range can
 be held only by a row that dangles (R20) in the key's columns, so no
@@ -266,7 +268,7 @@ columns C. For each combination without such a row there is one
 `key` maps the key's columns, in the clause's order, to the
 combination's values. For a key no other reference filters, the range
 is that target's first values: for a domain column c and no parent
-beginning with c, the range is every value of the domain, and the
+clause whose first column is c, the range is every value of the domain, and the
 `Missing` findings are `{c: value}` for each of those values that no
 row's c holds. `some` without `per` requires at least one row; an empty
 relation gives one `Missing` with the key `{}`.
@@ -891,19 +893,29 @@ query (R58) is exempt, and may name a value a database added.
 ## 17. Parents
 
 **R63. Parent clauses.** A clause `in r(c1, ..., ck)`, k >= 1, makes
-`r` the relation's *parent*: a reference (R13) of the columns c1 to ck
-to `r`, so the values of a row's first k columns, in order, must be the
-first k values of some row of `r`, stated or derived (R20).
+`r` the relation's *parent*: a reference (R13) of the columns c1 to ck,
+in the clause's order, to `r`, so a row's values in c1 to ck, in that
+order, must be the first k values of some row of `r`, stated or derived
+(R20). c1 to ck are any k distinct columns of the declaration.
 
 ```
 relation field(record: symbol, column: symbol).
 relation field_type(record: symbol, column: symbol, enum: symbol)
     one per (record, column), in field(record, column).
+relation unit(name: symbol).
+relation port(name: symbol, unit: unit, width: 1..64)
+    lone per name, in unit(unit).
 ```
 
+The clause's order alone matches child columns to parent columns: ci
+meets the i-th column of `r`, whatever its place in the declaration;
+the declaration's order plays no part in the match. `port` above
+stays a domain of its names, and its second column refers to `unit`'s
+first.
+
 Building the program raises `ProgramError` when: a declaration has two
-parent clauses; `r` is not a declared relation; c1 to ck are not the
-declaration's first k columns in declaration order; k exceeds the number
+parent clauses; `r` is not a declared relation; some ci is not a column
+of the declaration; the clause names a column twice; k exceeds the number
 of columns of `r`; the base type of some ci is not the base type of the
 i-th column of `r`; the first k columns of `r` are no declared key of
 `r`; or the parents lead back round to a relation already passed, a
@@ -922,7 +934,7 @@ exactly its first k columns, in any order. Anything else is refused: no
 clause, a `some` clause, a key over fewer or more columns, and a `lone`
 without `per`; a key over fewer of them makes them unique too, but is
 more likely a mistaken parent clause than a design. A reader nests each
-child row under the parent row its first k values name, and a reference
+child row under the parent row its values in c1 to ck name, and a reference
 alone says only that such a row exists; with the key, a child row of a
 model nests under exactly one parent row: at least one, since a model
 has no `Dangling`, and at most one, since it has no `Duplicate` (R16).
@@ -1264,3 +1276,14 @@ so the owner can check each one.
     since in prose it marks a paragraph break, which a folded value
     cannot hold; prose with paragraphs uses the raw block
     (docs/design-labels-blocks-and-text.md section 3).
+39. A parent clause names any distinct columns of its declaration, and
+    the clause's order, not the declaration's, matches them to the
+    parent's first columns (R63). A relation that is a domain keeps
+    its values in its first column and orders its rows by it (R11), so
+    an owner whose key is not that column could not be named as a
+    parent if the clause had to name the first columns. Nothing reads
+    the declaration's leading columns: a reference is already any list
+    of columns (a domain column is one in any place), and the range of a key (R15), the
+    `Dangling` findings (R20, R52) and the forest work per reference,
+    in the clause's order (docs/design-labels-blocks-and-text.md
+    section 5).
